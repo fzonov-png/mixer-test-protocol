@@ -24,6 +24,7 @@ export interface AppContextValue {
   resetToSeed: () => void
   openProtocolDetail: (protocolId: string) => void
   switchEngineer: (id: EngineerId) => void
+  requestSignOut: () => void
   signOut: () => void
 }
 

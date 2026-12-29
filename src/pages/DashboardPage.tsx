@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowRight,
   ArrowUpRight,
+  LogOut,
   CheckCircle2,
   ChevronRight,
   CircleAlert,
@@ -55,7 +56,7 @@ function InsightIcon({ tone }: { tone: InsightTone }) {
 const TONE_RANK: Record<InsightTone, number> = { crit: 4, warn: 3, info: 2, ok: 1 }
 
 export function DashboardPage() {
-  const { data, engineer, setTab, startOrResumeActive, openWizard, openProtocolDetail, toast } = useApp()
+  const { data, engineer, setTab, startOrResumeActive, openWizard, openProtocolDetail, toast, requestSignOut } = useApp()
   const [chartMode, setChartMode] = useState<'temp' | 'current'>('temp')
 
   const active = data.protocols.find((p) => p.status === 'active')
@@ -489,6 +490,9 @@ export function DashboardPage() {
         </button>
         <button type="button" className="btn btn-secondary" onClick={() => setTab('analysis')}>
           <CircleAlert size={16} /> Анализ
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={requestSignOut}>
+          <LogOut size={16} /> Выход
         </button>
       </div>
     </div>

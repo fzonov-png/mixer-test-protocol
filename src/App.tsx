@@ -746,6 +746,7 @@ export default function App() {
       setTab,
       toast,
       openProfile: () => setProfileOpen(true),
+      requestSignOut: () => setSignOutOpen(true),
       startOrResumeActive,
       openWizard,
       updateProtocol,
@@ -886,8 +887,8 @@ export default function App() {
                 <span>{formatTodayLong()}</span>
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSignOutOpen(true)} aria-label="Выход">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSignOutOpen(true)} aria-label="Выход из программы">
                 <LogOut size={16} />
                 Выход
               </button>
