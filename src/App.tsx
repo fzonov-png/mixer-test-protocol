@@ -463,6 +463,7 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
+  const [signOutOpen, setSignOutOpen] = useState(false)
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const toastTimers = useRef<number[]>([])
 
@@ -869,6 +870,10 @@ export default function App() {
               </span>
               <span className="sidebar-profile-more">•••</span>
             </button>
+            <button type="button" className="btn btn-ghost btn-full" onClick={() => setSignOutOpen(true)} style={{ justifyContent: 'center' }}>
+              <LogOut size={17} />
+              Выход
+            </button>
           </div>
         </aside>
 
@@ -881,11 +886,17 @@ export default function App() {
                 <span>{formatTodayLong()}</span>
               </div>
             </div>
-            <button type="button" className="mobile-avatar-btn" onClick={() => setProfileOpen(true)} aria-label="Профиль инженера">
-              <span className="avatar" style={{ background: engineer.soft, color: engineer.accent }}>
-                {engineer.initials}
-              </span>
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSignOutOpen(true)} aria-label="Выход">
+                <LogOut size={16} />
+                Выход
+              </button>
+              <button type="button" className="mobile-avatar-btn" onClick={() => setProfileOpen(true)} aria-label="Профиль инженера">
+                <span className="avatar" style={{ background: engineer.soft, color: engineer.accent }}>
+                  {engineer.initials}
+                </span>
+              </button>
+            </div>
           </header>
 
           <main className="app-main" id="main">
@@ -956,9 +967,16 @@ export default function App() {
               <DatabaseBackup size={17} />
               Данные и резервные копии
             </button>
-            <button type="button" className="btn btn-ghost btn-full" onClick={signOut}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-full"
+              onClick={() => {
+                setProfileOpen(false)
+                setSignOutOpen(true)
+              }}
+            >
               <LogOut size={17} />
-              Выйти на экран выбора инженера
+              Выход
             </button>
           </div>
         </Modal>
@@ -993,6 +1011,23 @@ export default function App() {
           tone="danger"
           onCancel={() => setResetOpen(false)}
           onConfirm={resetToSeed}
+        />
+
+        <ConfirmDialog
+          open={signOutOpen}
+          title="Выйти из программы?"
+          message={
+            <>
+              Инженер <b>{engineer.name}</b> выйдет из приложения. Текущий протокол и данные сохранятся — другой инженер сможет войти и продолжить работу.
+            </>
+          }
+          confirmLabel="Выйти"
+          tone="danger"
+          onCancel={() => setSignOutOpen(false)}
+          onConfirm={() => {
+            setSignOutOpen(false)
+            signOut()
+          }}
         />
 
         {wizardProtocol && <Wizard protocol={wizardProtocol} onClose={() => setWizardId(null)} />}
