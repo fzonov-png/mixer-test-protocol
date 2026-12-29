@@ -485,14 +485,14 @@ export function DashboardPage() {
       </section>
 
       <div className="mobile-quick-actions">
+        <button type="button" className="btn btn-secondary" onClick={requestSignOut}>
+          <LogOut size={16} /> Выход
+        </button>
         <button type="button" className="btn btn-secondary" onClick={handleExportSummary}>
           <FileSpreadsheet size={16} /> Общий отчёт
         </button>
         <button type="button" className="btn btn-secondary" onClick={() => setTab('analysis')}>
           <CircleAlert size={16} /> Анализ
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={requestSignOut}>
-          <LogOut size={16} /> Выход
         </button>
       </div>
     </div>
