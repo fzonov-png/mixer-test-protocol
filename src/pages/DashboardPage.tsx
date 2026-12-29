@@ -59,6 +59,12 @@ export function DashboardPage() {
   const [chartMode, setChartMode] = useState<'temp' | 'current'>('temp')
 
   const active = data.protocols.find((p) => p.status === 'active')
+  const today = todayISO()
+  const todayProtocol = !active
+    ? [...data.protocols]
+        .filter((p) => p.date === today)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.number - a.number)[0] ?? null
+    : null
   const completed = useMemo(() => signedProtocols(data.protocols), [data.protocols])
   const analysis = useMemo(() => buildAnalysis(completed, data.thresholds), [completed, data.thresholds])
 
@@ -77,6 +83,12 @@ export function DashboardPage() {
 
   const handleStart = () => {
     const id = startOrResumeActive()
+    if (!id) return
+    const protocol = data.protocols.find((p) => p.id === id)
+    if (protocol?.status === 'completed') {
+      openProtocolDetail(id)
+      return
+    }
     openWizard(id)
   }
 
@@ -197,6 +209,20 @@ export function DashboardPage() {
                       : `Наработка ${formatOperating(active.measurements[active.measurements.length - 1].operatingHours, active.measurements[active.measurements.length - 1].operatingMinutes)}`}
                   </span>
                 )}
+              </div>
+            </>
+          ) : todayProtocol ? (
+            <>
+              <h2 className="shift-title">Протокол №{todayProtocol.number} · {todayProtocol.status === 'completed' ? 'заполнен' : 'за сегодня'}</h2>
+              <p className="shift-text">
+                Протокол на сегодня уже создан. В течение дня можно вести только один протокол: новый создать нельзя, пока текущий день не завершён новым протоколом на следующую дату.
+              </p>
+              <div className="shift-actions">
+                <button type="button" className="btn btn-light btn-lg" onClick={() => (todayProtocol.status === 'active' ? openWizard(todayProtocol.id) : openProtocolDetail(todayProtocol.id))}>
+                  Открыть протокол
+                  <ArrowRight size={18} />
+                </button>
+                <span className="shift-meta">Номер протокола не меняется · {formatDateLong(todayProtocol.date)}</span>
               </div>
             </>
           ) : (

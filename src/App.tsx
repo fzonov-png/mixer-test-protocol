@@ -550,18 +550,28 @@ export default function App() {
 
   const startOrResumeActive = useCallback(() => {
     if (!engineerId) return ''
-    const existing = data.protocols.find((p) => p.status === 'active')
-    if (existing) {
-      if (existing.engineerId !== engineerId || !existing.openedAt) {
-        const openedAt = existing.openedAt ?? new Date().toISOString()
-        updateProtocol(existing.id, (p) => ({ ...p, openedAt: p.openedAt ?? openedAt, lastEditedBy: engineerId }))
+    const active = data.protocols.find((p) => p.status === 'active')
+    if (active) {
+      if (active.engineerId !== engineerId || !active.openedAt) {
+        const openedAt = active.openedAt ?? new Date().toISOString()
+        updateProtocol(active.id, (p) => ({ ...p, openedAt: p.openedAt ?? openedAt, lastEditedBy: engineerId }))
       }
-      return existing.id
+      return active.id
     }
+
+    const today = todayISO()
+    const todays = data.protocols
+      .filter((p) => p.date === today)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.number - a.number)
+    if (todays.length > 0) {
+      toast('Протокол на сегодня уже создан. В течение дня можно вести только один протокол.', 'info')
+      return todays[0].id
+    }
+
     const protocol = createActiveProtocol(data.protocols, engineerId)
     setData((prev) => ({ ...prev, protocols: [...prev.protocols, protocol] }))
     return protocol.id
-  }, [data.protocols, engineerId, updateProtocol])
+  }, [data.protocols, engineerId, updateProtocol, toast])
 
   const openWizard = useCallback((protocolId: string) => {
     setDetailId(null)

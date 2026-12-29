@@ -45,6 +45,10 @@ export function MeasurementsPage() {
   const [deleteOpen, setDeleteOpen] = useState(false)
 
   const active = data.protocols.find((p) => p.status === 'active')
+  const today = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`
+  const todayProtocol = !active
+    ? [...data.protocols].filter((p) => p.date === today).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.number - a.number)[0] ?? null
+    : null
   const completedProtocols = useMemo(
     () =>
       data.protocols
@@ -55,6 +59,12 @@ export function MeasurementsPage() {
 
   const handleStart = () => {
     const id = startOrResumeActive()
+    if (!id) return
+    const protocol = data.protocols.find((p) => p.id === id)
+    if (protocol?.status === 'completed') {
+      openProtocolDetail(id)
+      return
+    }
     openWizard(id)
   }
 
@@ -65,10 +75,15 @@ export function MeasurementsPage() {
         title="Замеры"
         lead="Рабочая область смены: один общий протокол в статусе «В работе», последовательный ввод замеров и завершение смены."
         actions={
-          !active ? (
+          !active && !todayProtocol ? (
             <button type="button" className="btn btn-primary header-export-btn" onClick={handleStart}>
               <Plus size={18} />
               Новый протокол
+            </button>
+          ) : todayProtocol ? (
+            <button type="button" className="btn btn-primary header-export-btn" onClick={() => (todayProtocol.status === 'active' ? openWizard(todayProtocol.id) : openProtocolDetail(todayProtocol.id))}>
+              <ArrowRight size={18} />
+              Открыть протокол №{todayProtocol.number}
             </button>
           ) : undefined
         }
@@ -240,17 +255,18 @@ export function MeasurementsPage() {
             <div className="start-card-glow" aria-hidden="true" />
             <div className="start-copy">
               <span className="panel-eyebrow">
-                <span>01</span> Новая смена
+                <span>01</span> {todayProtocol ? 'Протокол за сегодня' : 'Новая смена'}
               </span>
-              <h2>Начните протокол испытаний</h2>
+              <h2>{todayProtocol ? `Протокол №${todayProtocol.number} уже создан` : 'Начните протокол испытаний'}</h2>
               <p>
-                Приложение последовательно проведёт через идентификацию смены, замеры и итоговую проверку. Протокол
-                сохраняется автоматически — его можно продолжать в течение дня, а номер не меняется.
+                {todayProtocol
+                  ? 'На сегодня протокол уже есть. В течение дня можно вести только один протокол — новый создать нельзя. Номер протокола не меняется, данные видны всем инженерам.'
+                  : 'Приложение последовательно проведёт через идентификацию смены, замеры и итоговую проверку. Протокол сохраняется автоматически — его можно продолжать в течение дня, а номер не меняется.'}
               </p>
               <div className="start-actions">
-                <button type="button" className="btn btn-primary btn-lg" onClick={handleStart}>
-                  <Plus size={19} />
-                  Начать протокол
+                <button type="button" className="btn btn-primary btn-lg" onClick={todayProtocol ? () => openWizard(todayProtocol.id) : handleStart}>
+                  {todayProtocol ? <ArrowRight size={19} /> : <Plus size={19} />}
+                  {todayProtocol ? 'Открыть протокол' : 'Начать протокол'}
                 </button>
                 <span className="start-hint">
                   Инженер: <b>{engineer.name}</b>
