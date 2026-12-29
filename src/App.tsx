@@ -451,10 +451,11 @@ export default function App() {
     return claim.ok ? id : null
   })
   const [lockHolder, setLockHolder] = useState(() => {
-    const id = loadSessionEngineer()
-    if (!id) return null
+    const sessionId = loadSessionEngineer()
     const current = loadActiveSession()
-    return current && current.engineerId !== id ? current : null
+    if (!current) return null
+    if (sessionId && current.engineerId === sessionId) return null
+    return current
   })
   const [tab, setTabState] = useState<TabId>('dashboard')
   const [wizardId, setWizardId] = useState<string | null>(null)
