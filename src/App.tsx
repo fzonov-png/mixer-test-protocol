@@ -483,15 +483,26 @@ export default function App() {
       }
       touchActiveSession(engineerId, name)
     }
+    const releaseOnClose = () => {
+      clearActiveSession(engineerId)
+      saveSessionEngineer(null)
+    }
     tick()
     const timer = window.setInterval(tick, 15000)
     const onVisible = () => {
       if (document.visibilityState === 'visible') tick()
     }
+    const onPageHide = () => {
+      releaseOnClose()
+    }
     document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('beforeunload', onPageHide)
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('beforeunload', onPageHide)
     }
   }, [engineerId])
 
