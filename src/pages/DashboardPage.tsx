@@ -1,0 +1,471 @@
+import { useMemo, useState } from 'react'
+import {
+  Activity,
+  ArrowRight,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronRight,
+  CircleAlert,
+  ClipboardList,
+  FileSpreadsheet,
+  Info,
+  Plus,
+  ShieldAlert,
+  Thermometer,
+  TriangleAlert,
+  Zap
+} from 'lucide-react'
+import { CurrentChart, TemperatureChart } from '../components/charts'
+import { Badge, PageHeader, StatusPill } from '../components/ui'
+import { MAX_MEASUREMENTS, engineerName } from '../data/constants'
+import {
+  buildAnalysis,
+  protocolSummary,
+  signedProtocols,
+  statusText,
+  type InsightTone
+} from '../lib/calc'
+import {
+  cx,
+  fmt,
+  fmtCompact,
+  formatDateCompact,
+  formatDateLong,
+  formatDateNumeric,
+  formatOperating,
+  formatTodayLong,
+  getGreeting,
+  parseISO,
+  plural,
+  todayISO
+} from '../lib/format'
+import { useApp } from '../state'
+import type { Protocol } from '../types'
+
+function monthShort(dateStr: string): string {
+  return new Intl.DateTimeFormat('ru-RU', { month: 'short' }).format(parseISO(dateStr)).replace('.', '')
+}
+
+function InsightIcon({ tone }: { tone: InsightTone }) {
+  if (tone === 'crit' || tone === 'warn') return <TriangleAlert size={17} />
+  if (tone === 'info') return <Info size={17} />
+  return <CheckCircle2 size={17} />
+}
+
+const TONE_RANK: Record<InsightTone, number> = { crit: 4, warn: 3, info: 2, ok: 1 }
+
+export function DashboardPage() {
+  const { data, engineer, setTab, startOrResumeDraft, openWizard, openProtocolDetail, toast } = useApp()
+  const [chartMode, setChartMode] = useState<'temp' | 'current'>('temp')
+
+  const draft = data.protocols.find((p) => p.status === 'draft' && p.engineerId === engineer.id)
+  const signed = useMemo(() => signedProtocols(data.protocols), [data.protocols])
+  const analysis = useMemo(() => buildAnalysis(signed, data.thresholds), [signed, data.thresholds])
+
+  const recent = useMemo(
+    () =>
+      [...signed]
+        .sort((a, b) => `${b.date}|${String(b.number).padStart(5, '0')}`.localeCompare(`${a.date}|${String(a.number).padStart(5, '0')}`))
+        .slice(0, 4),
+    [signed]
+  )
+
+  const draftRows = useMemo(() => {
+    if (!draft) return []
+    return draft.measurements.map((m) => ({ ...m }))
+  }, [draft])
+
+  const handleStart = () => {
+    const id = startOrResumeDraft()
+    openWizard(id)
+  }
+
+  const handleExportSummary = async () => {
+    if (!signed.length) {
+      toast('Пока нет подписанных протоколов для отчёта', 'info')
+      return
+    }
+    try {
+      const { downloadSummaryWorkbook } = await import('../lib/excel')
+      await downloadSummaryWorkbook(signed, data.thresholds)
+      toast('Общий отчёт с графиками сформирован', 'success')
+    } catch (error) {
+      console.error(error)
+      toast('Не удалось сформировать Excel-отчёт', 'error')
+    }
+  }
+
+  const maxTempRow = analysis.maxTempRow
+  const recentStatuses = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof protocolSummary>>()
+    recent.forEach((p) => map.set(p.id, protocolSummary(p, data.thresholds)))
+    return map
+  }, [recent, data.thresholds])
+
+  const priorityInsights = useMemo(
+    () => [...analysis.insights].sort((a, b) => TONE_RANK[b.tone] - TONE_RANK[a.tone]).slice(0, 3),
+    [analysis.insights]
+  )
+
+  const statusTotal = Math.max(1, analysis.totalMeasurements)
+  const okEnd = (analysis.statusCounts.ok / statusTotal) * 360
+  const warnEnd = okEnd + (analysis.statusCounts.warn / statusTotal) * 360
+  const donutStyle = {
+    background: `conic-gradient(#1F8A65 0deg ${okEnd}deg, #D98A1F ${okEnd}deg ${warnEnd}deg, #D9483B ${warnEnd}deg 360deg)`
+  }
+  const progress = draft ? draft.measurements.length : 0
+  const progressRatio = Math.min(1, progress / MAX_MEASUREMENTS)
+  const circumference = 2 * Math.PI * 78
+
+  return (
+    <div className="page dashboard-page">
+      <PageHeader
+        eyebrow={formatTodayLong()}
+        title={`${getGreeting()}, ${engineer.name}`}
+        lead="Смена, последние замеры и состояние оборудования — на одном экране."
+        actions={
+          <button type="button" className="btn btn-secondary header-export-btn" onClick={handleExportSummary}>
+            <FileSpreadsheet size={17} />
+            Общий отчёт
+          </button>
+        }
+      />
+
+      <section className="dash-hero-grid">
+        <article className="shift-card">
+          <div className="shift-art" aria-hidden="true">
+            <svg viewBox="0 0 200 200" fill="none">
+              <circle cx="100" cy="100" r="86" stroke="rgba(255,255,255,0.10)" strokeWidth="1.5" />
+              <circle cx="100" cy="100" r="64" stroke="rgba(255,255,255,0.08)" strokeWidth="1.2" strokeDasharray="3 7" />
+              <circle
+                cx="100"
+                cy="100"
+                r="78"
+                stroke="#FF8A57"
+                strokeWidth="5"
+                strokeLinecap="round"
+                strokeDasharray={`${progressRatio * circumference} ${circumference}`}
+                transform="rotate(-90 100 100)"
+              />
+              <text x="100" y="98" textAnchor="middle" fill="#FFFFFF" fontSize="30" fontWeight="800" fontFamily="Manrope, sans-serif">
+                {progress}
+              </text>
+              <text x="100" y="120" textAnchor="middle" fill="rgba(255,255,255,0.55)" fontSize="10.5" fontFamily="IBM Plex Mono, monospace">
+                ИЗ {MAX_MEASUREMENTS} ЗАМЕРОВ
+              </text>
+            </svg>
+          </div>
+
+          <div className="shift-card-top">
+            <span className="shift-state">
+              <span className={cx('live-dot', draft && 'live-dot-pulse')} />
+              {draft ? 'Смена в работе' : 'Смена не начата'}
+            </span>
+            <span className="shift-date">{formatDateLong(draft ? draft.date : todayISO())}</span>
+          </div>
+
+          {draft ? (
+            <>
+              <h2 className="shift-title">Протокол №{draft.number}</h2>
+              <p className="shift-text">
+                {draft.measurements.length > 0
+                  ? `Сохранено ${draft.measurements.length} ${plural(draft.measurements.length, 'замер', 'замера', 'замеров')}. Последний — в ${draft.measurements[draft.measurements.length - 1].time}. Можно продолжить с того же места.`
+                  : 'Идентификация смены заполнена. Переходите к первому замеру — приложение подскажет, что записать.'}
+              </p>
+              {draftRows.length > 0 && (
+                <div className="shift-points" aria-label="Сохранённые замеры">
+                  {Array.from({ length: MAX_MEASUREMENTS }).map((_, index) => (
+                    <span
+                      key={index}
+                      className={cx('shift-point', index < progress && 'shift-point-done', index === progress && 'shift-point-current')}
+                      title={index < progress ? draftRows[index]?.time : `Замер ${index + 1}`}
+                    >
+                      {index < progress ? draftRows[index]?.time.slice(0, 2) : index + 1}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="shift-actions">
+                <button type="button" className="btn btn-light btn-lg" onClick={() => openWizard(draft.id)}>
+                  {draft.measurements.length ? 'Продолжить замеры' : 'Перейти к первому замеру'}
+                  <ArrowRight size={18} />
+                </button>
+                {draft.measurements.length > 0 && (
+                  <span className="shift-meta">
+                    {draft.measurements.length === 1
+                      ? formatOperating(draft.measurements[0].operatingHours, draft.measurements[0].operatingMinutes)
+                      : `Наработка ${formatOperating(draft.measurements[draft.measurements.length - 1].operatingHours, draft.measurements[draft.measurements.length - 1].operatingMinutes)}`}
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 className="shift-title">Начните новый протокол</h2>
+              <p className="shift-text">
+                Замеры записываются последовательно, до {MAX_MEASUREMENTS} точек. После подписи сформируется Excel-протокол
+                за день, а данные пополнят общий отчёт и аналитику.
+              </p>
+              <div className="shift-actions">
+                <button type="button" className="btn btn-light btn-lg" onClick={handleStart}>
+                  <Plus size={19} />
+                  Начать протокол
+                </button>
+                <span className="shift-meta">Протокол №{analysis.protocols.length ? Math.max(...data.protocols.map((p) => p.number)) + 1 : 1} · {engineer.name}</span>
+              </div>
+            </>
+          )}
+        </article>
+
+        <div className="dash-kpis">
+          <article className="kpi-card">
+            <div className="kpi-icon kpi-icon-forest">
+              <ClipboardList size={19} />
+            </div>
+            <div className="kpi-label">Протоколов</div>
+            <div className="kpi-value">{analysis.protocolCount}</div>
+            <div className="kpi-sub">подписано за всё время</div>
+          </article>
+          <article className="kpi-card">
+            <div className="kpi-icon kpi-icon-blue">
+              <Activity size={19} />
+            </div>
+            <div className="kpi-label">Замеров</div>
+            <div className="kpi-value">{analysis.totalMeasurements}</div>
+            <div className="kpi-sub">в архиве и новых</div>
+          </article>
+          <article className="kpi-card">
+            <div className="kpi-icon kpi-icon-orange">
+              <Thermometer size={19} />
+            </div>
+            <div className="kpi-label">Макс. температура</div>
+            <div className="kpi-value">
+              {maxTempRow ? (
+                <>
+                  {fmt(maxTempRow.maxTemp.value, 1)}
+                  <small>°C</small>
+                </>
+              ) : (
+                '—'
+              )}
+            </div>
+            <div className="kpi-sub">
+              {maxTempRow ? `${maxTempRow.maxTemp.short} · ${formatDateNumeric(maxTempRow.date)}` : 'нет данных'}
+            </div>
+          </article>
+          <article className="kpi-card">
+            <div className="kpi-icon kpi-icon-red">
+              <Zap size={19} />
+            </div>
+            <div className="kpi-label">Средний ток</div>
+            <div className="kpi-value">
+              {analysis.avgCurrent !== null ? (
+                <>
+                  {fmt(analysis.avgCurrent, 1)}
+                  <small>А</small>
+                </>
+              ) : (
+                '—'
+              )}
+            </div>
+            <div className="kpi-sub">
+              {analysis.avgLoadPct !== null ? `${fmt(analysis.avgLoadPct, 0)} % от Iн` : 'нет данных'}
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section className="dash-chart-grid">
+        <article className="card chart-card">
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">Динамика показателей</h3>
+              <p className="card-sub">
+                {analysis.totalMeasurements} {plural(analysis.totalMeasurements, 'замер', 'замера', 'замеров')} по всем
+                подписанным протоколам
+              </p>
+            </div>
+            <div className="segmented" role="tablist" aria-label="Показатель на графике">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={chartMode === 'temp'}
+                className={cx(chartMode === 'temp' && 'active')}
+                onClick={() => setChartMode('temp')}
+              >
+                Температуры
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={chartMode === 'current'}
+                className={cx(chartMode === 'current' && 'active')}
+                onClick={() => setChartMode('current')}
+              >
+                Ток двигателя
+              </button>
+            </div>
+          </div>
+          {analysis.chartRows.length > 0 ? (
+            chartMode === 'temp' ? (
+              <TemperatureChart data={analysis.chartRows} height={300} />
+            ) : (
+              <CurrentChart
+                data={analysis.chartRows}
+                ratedCurrentA={analysis.rows.at(-1)?.ratedCurrentA ?? 43}
+                warnPct={data.thresholds.currentWarnPct}
+                critPct={data.thresholds.currentCritPct}
+                height={300}
+              />
+            )
+          ) : (
+            <div className="chart-empty">Нет подписанных замеров для построения графика</div>
+          )}
+        </article>
+
+        <article className="card status-card">
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">Статус замеров</h3>
+              <p className="card-sub">По справочным порогам</p>
+            </div>
+            <button type="button" className="text-link" onClick={() => setTab('analysis')}>
+              Анализ <ArrowUpRight size={15} />
+            </button>
+          </div>
+          <div className="status-body">
+            <div className="donut" style={donutStyle}>
+              <div className="donut-hole">
+                <strong>{analysis.totalMeasurements}</strong>
+                <span>{plural(analysis.totalMeasurements, 'замер', 'замера', 'замеров')}</span>
+              </div>
+            </div>
+            <div className="status-legend">
+              <div className="status-legend-row">
+                <span className="status-legend-dot" style={{ background: '#1F8A65' }} />
+                <span className="status-legend-name">Норма</span>
+                <b>{analysis.statusCounts.ok}</b>
+              </div>
+              <div className="status-legend-row">
+                <span className="status-legend-dot" style={{ background: '#D98A1F' }} />
+                <span className="status-legend-name">Внимание</span>
+                <b>{analysis.statusCounts.warn}</b>
+              </div>
+              <div className="status-legend-row">
+                <span className="status-legend-dot" style={{ background: '#D9483B' }} />
+                <span className="status-legend-name">Критично</span>
+                <b>{analysis.statusCounts.crit}</b>
+              </div>
+            </div>
+          </div>
+          <div className="status-note">
+            <ShieldAlert size={16} />
+            <span>
+              {analysis.statusCounts.crit > 0
+                ? `В ${analysis.statusCounts.crit} ${plural(analysis.statusCounts.crit, 'замере', 'замерах', 'замерах')} есть отклонения по току или температуре.`
+                : 'Отклонений по току и температуре не обнаружено.'}
+            </span>
+          </div>
+        </article>
+      </section>
+
+      <section className="dash-bottom-grid">
+        <article className="card recent-card">
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">Последние протоколы</h3>
+              <p className="card-sub">Нажмите, чтобы открыть данные смены</p>
+            </div>
+            <button type="button" className="text-link" onClick={() => setTab('protocols')}>
+              Все протоколы <ArrowUpRight size={15} />
+            </button>
+          </div>
+          <div className="recent-list">
+            {recent.map((protocol) => {
+              const summary = recentStatuses.get(protocol.id)
+              return (
+                <button
+                  key={protocol.id}
+                  type="button"
+                  className="recent-row"
+                  onClick={() => openProtocolDetail(protocol.id)}
+                >
+                  <span className="recent-date">
+                    <b>{formatDateNumeric(protocol.date).slice(0, 2)}</b>
+                    <span>{monthShort(protocol.date)}</span>
+                  </span>
+                  <span className="recent-main">
+                    <span className="recent-title">
+                      Протокол №{protocol.number}
+                      {protocol.source === 'import' && <Badge tone="neutral">Архив</Badge>}
+                    </span>
+                    <span className="recent-sub">
+                      {protocol.measurements.length} {plural(protocol.measurements.length, 'замер', 'замера', 'замеров')} ·{' '}
+                      {protocol.engineerId ? engineerName(protocol.engineerId) : 'инженер не указан'}
+                    </span>
+                  </span>
+                  {summary && (
+                    <span className="recent-status">
+                      <StatusPill status={summary.status} label={statusText(summary.status)} soft />
+                    </span>
+                  )}
+                  <span className="recent-arrow">
+                    <ChevronRight size={18} />
+                  </span>
+                </button>
+              )
+            })}
+            {recent.length === 0 && <div className="empty-inline">Подписанных протоколов пока нет.</div>}
+          </div>
+          <div className="recent-foot">
+            <span>
+              <FileSpreadsheet size={15} /> Excel за каждый день и общий отчёт с графиками — во вкладке «Протоколы»
+            </span>
+          </div>
+        </article>
+
+        <article className="card insights-card">
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">Что требует внимания</h3>
+              <p className="card-sub">Ключевые выводы по всем данным</p>
+            </div>
+            <span className="insight-count">{analysis.insights.length}</span>
+          </div>
+          <div className="insight-list">
+            {priorityInsights.map((insight) => (
+              <button
+                key={insight.id}
+                type="button"
+                className={cx('insight-row', `tone-${insight.tone}`)}
+                onClick={() => setTab('analysis')}
+              >
+                <span className="insight-icon">
+                  <InsightIcon tone={insight.tone} />
+                </span>
+                <span className="insight-copy">
+                  <strong>{insight.title}</strong>
+                  <span>{insight.text}</span>
+                </span>
+              </button>
+            ))}
+            {priorityInsights.length === 0 && <div className="empty-inline">Недостаточно данных для выводов.</div>}
+          </div>
+          <button type="button" className="btn btn-secondary btn-full" onClick={() => setTab('analysis')}>
+            Открыть анализ замеров
+            <ArrowRight size={16} />
+          </button>
+        </article>
+      </section>
+
+      <div className="mobile-quick-actions">
+        <button type="button" className="btn btn-secondary" onClick={handleExportSummary}>
+          <FileSpreadsheet size={16} /> Общий отчёт
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={() => setTab('analysis')}>
+          <CircleAlert size={16} /> Анализ
+        </button>
+      </div>
+    </div>
+  )
+}

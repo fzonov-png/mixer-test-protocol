@@ -1,0 +1,36 @@
+@import './styles/base.css';
+@import './styles/shell.css';
+@import './styles/pages.css';
+@import './styles/protocols.css';
+@import './styles/analysis.css';
+@import './styles/wizard.css';
+
+/* Small cross-cutting fixes that must win over imported defaults */
+
+button,
+[role='button'] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Keep long Russian words from breaking compact cards */
+.card,
+.page-header,
+.modal-card,
+.onboarding-panel-inner {
+  overflow-wrap: anywhere;
+}
+
+.num,
+.step-kicker,
+.eyebrow,
+.filter-label,
+.character-count {
+  overflow-wrap: normal;
+}
+
+/* Firefox number input spinners are not needed inside text-like inputs */
+input[inputmode='decimal']::-webkit-outer-spin-button,
+input[inputmode='decimal']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}

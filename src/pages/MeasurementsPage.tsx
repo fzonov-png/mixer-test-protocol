@@ -1,0 +1,372 @@
+import { useMemo, useState } from 'react'
+import {
+  ArrowRight,
+  CalendarDays,
+  ChevronRight,
+  Clock3,
+  Droplets,
+  FileSpreadsheet,
+  Gauge,
+  ListChecks,
+  Plus,
+  Thermometer,
+  Trash2,
+  Zap
+} from 'lucide-react'
+import { Badge, ConfirmDialog, PageHeader, StatusPill } from '../components/ui'
+import { MAX_MEASUREMENTS, PRESSURE_DEFS, SENSOR_DEFS, engineerName } from '../data/constants'
+import { protocolSummary, statusText } from '../lib/calc'
+import {
+  fmt,
+  formatDateLong,
+  formatDateNumeric,
+  formatOperating,
+  formatTodayLong,
+  plural
+} from '../lib/format'
+import { useApp } from '../state'
+
+const WORKFLOW_STEPS = [
+  { n: '01', title: 'Смена', text: 'Номер протокола, дата, двигатель' },
+  { n: '02', title: 'Замеры', text: 'До 10 точек, последовательно' },
+  { n: '03', title: 'Итог', text: 'Проверка, отказы, подпись' },
+  { n: '04', title: 'Excel', text: 'Дневной протокол и общий отчёт' }
+]
+
+const MEASUREMENT_GROUPS = [
+  { icon: Thermometer, title: '12 температур', text: 'Среда, корпус, T1–T5, Tоп.1–4, двигатель' },
+  { icon: Zap, title: 'Ток двигателя', text: 'Одно значение или диапазон «мин–макс»' },
+  { icon: Droplets, title: '4 давления', text: 'Роп.1–Роп.4 в опорах вала' },
+  { icon: Clock3, title: 'Время и наработка', text: 'Метка времени и счётчик моточасов' }
+]
+
+export function MeasurementsPage() {
+  const { data, engineer, startOrResumeDraft, openWizard, openProtocolDetail, deleteDraft, toast } = useApp()
+  const [deleteOpen, setDeleteOpen] = useState(false)
+
+  const draft = data.protocols.find((p) => p.status === 'draft' && p.engineerId === engineer.id)
+  const myProtocols = useMemo(
+    () =>
+      data.protocols
+        .filter((p) => p.status === 'signed' && p.engineerId === engineer.id)
+        .sort((a, b) => `${b.date}|${String(b.number).padStart(5, '0')}`.localeCompare(`${a.date}|${String(a.number).padStart(5, '0')}`)),
+    [data.protocols, engineer.id]
+  )
+
+  const handleStart = () => {
+    const id = startOrResumeDraft()
+    openWizard(id)
+  }
+
+  return (
+    <div className="page measurements-page">
+      <PageHeader
+        eyebrow={formatTodayLong()}
+        title="Замеры"
+        lead="Рабочая область смены: последовательный ввод параметров, черновик и переход к подписанию."
+        actions={
+          !draft ? (
+            <button type="button" className="btn btn-primary header-export-btn" onClick={handleStart}>
+              <Plus size={18} />
+              Новый протокол
+            </button>
+          ) : undefined
+        }
+      />
+
+      {draft ? (
+        <div className="measure-grid">
+          <section className="card draft-card">
+            <div className="draft-head">
+              <div>
+                <div className="draft-badges">
+                  <Badge tone="orange">Черновик</Badge>
+                  <span className="draft-date">
+                    <CalendarDays size={14} /> {formatDateLong(draft.date)}
+                  </span>
+                </div>
+                <h2 className="draft-title">Протокол №{draft.number}</h2>
+                <p className="draft-sub">
+                  {engineerName(draft.engineerId)} · смеситель зав. №{draft.mixerSerial} · {draft.motor.model},{' '}
+                  {fmt(draft.motor.powerKw, 0)} кВт
+                </p>
+              </div>
+              <div className="draft-progress-ring" aria-label={`Сохранено ${draft.measurements.length} из ${MAX_MEASUREMENTS} замеров`}>
+                <strong>{draft.measurements.length}</strong>
+                <span>из {MAX_MEASUREMENTS}</span>
+              </div>
+            </div>
+
+            <div className="draft-progress">
+              <div className="draft-progress-labels">
+                <span>Заполнено замеров</span>
+                <b>{Math.round((draft.measurements.length / MAX_MEASUREMENTS) * 100)}%</b>
+              </div>
+              <div className="progress-track">
+                <div
+                  className="progress-fill"
+                  style={{ width: `${(draft.measurements.length / MAX_MEASUREMENTS) * 100}%` }}
+                />
+              </div>
+              <div className="progress-ticks" aria-hidden="true">
+                {Array.from({ length: MAX_MEASUREMENTS }).map((_, index) => (
+                  <span key={index} className={index < draft.measurements.length ? 'done' : ''} />
+                ))}
+              </div>
+            </div>
+
+            {draft.measurements.length > 0 ? (
+              <div className="draft-points">
+                <div className="draft-points-head">
+                  <h3>Сохранённые замеры</h3>
+                  <span>{draft.failures.length ? `${draft.failures.length} ${plural(draft.failures.length, 'запись', 'записи', 'записей')} об отказах` : 'Отказы не зафиксированы'}</span>
+                </div>
+                <div className="draft-point-list">
+                  {draft.measurements.map((m, index) => {
+                    const temps = Object.values(m.temperatures).filter((_, i) => i > 0)
+                    const maxTemp = Math.max(...temps)
+                    const currentText =
+                      Math.abs(m.current.max - m.current.min) < 0.001
+                        ? `${fmt(m.current.max, 1)} А`
+                        : `${fmt(m.current.min, 1)}–${fmt(m.current.max, 1)} А`
+                    return (
+                      <div className="draft-point" key={m.id}>
+                        <span className="draft-point-num">{String(index + 1).padStart(2, '0')}</span>
+                        <span className="draft-point-time">
+                          <b>{m.time}</b>
+                          <small>{formatOperating(m.operatingHours, m.operatingMinutes)}</small>
+                        </span>
+                        <span className="draft-point-metric">
+                          <small>Макс. T</small>
+                          <b>{fmt(maxTemp, 1)} °C</b>
+                        </span>
+                        <span className="draft-point-metric">
+                          <small>Ток</small>
+                          <b>{currentText}</b>
+                        </span>
+                        {m.note.trim() && (
+                          <span className="draft-point-note" title={m.note}>
+                            {m.note}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="draft-empty">
+                <span className="draft-empty-icon">
+                  <Gauge size={24} />
+                </span>
+                <div>
+                  <h3>Первый замер ещё не внесён</h3>
+                  <p>Откройте пошаговый мастер: сначала проверьте данные смены, затем заполните параметры первой точки.</p>
+                </div>
+              </div>
+            )}
+
+            <div className="draft-actions">
+              <button type="button" className="btn btn-primary btn-lg" onClick={() => openWizard(draft.id)}>
+                {draft.measurements.length ? 'Продолжить замеры' : 'Перейти к первому замеру'}
+                <ArrowRight size={18} />
+              </button>
+              <button type="button" className="btn btn-ghost-danger" onClick={() => setDeleteOpen(true)}>
+                <Trash2 size={16} />
+                Удалить черновик
+              </button>
+            </div>
+          </section>
+
+          <aside className="measure-side">
+            <section className="card protocol-rules-card">
+              <div className="card-head">
+                <div>
+                  <h3 className="card-title">Регламент замера</h3>
+                  <p className="card-sub">Что фиксируется на каждом шаге</p>
+                </div>
+                <span className="side-icon">
+                  <ListChecks size={18} />
+                </span>
+              </div>
+              <ol className="rules-list">
+                <li>
+                  <span>1</span>
+                  <div>
+                    <b>Время и наработка</b>
+                    <p>Метка времени подставляется автоматически, наработку укажите по счётчику моточасов.</p>
+                  </div>
+                </li>
+                <li>
+                  <span>2</span>
+                  <div>
+                    <b>12 температур</b>
+                    <p>Среда, корпус редуктора, подшипники T1–T5, опоры вала Tоп.1–Tоп.4 и двигатель.</p>
+                  </div>
+                </li>
+                <li>
+                  <span>3</span>
+                  <div>
+                    <b>Ток и давление</b>
+                    <p>Ток двигателя — одним числом или диапазоном. Давления Роп.1–Роп.4 по умолчанию нулевые.</p>
+                  </div>
+                </li>
+                <li>
+                  <span>4</span>
+                  <div>
+                    <b>Примечание</b>
+                    <p>Необязательное поле для наблюдений. Отказы и замечания добавляются на шаге «Итог».</p>
+                  </div>
+                </li>
+              </ol>
+              <div className="rules-note">
+                <Clock3 size={15} />
+                <span>Регламентные замеры выполняются каждый час. В протокол можно внести до {MAX_MEASUREMENTS} замеров.</span>
+              </div>
+            </section>
+
+            <section className="card hint-card">
+              <FileSpreadsheet size={20} />
+              <div>
+                <b>Excel формируется автоматически</b>
+                <p>После подписи протокола приложение сразу скачает дневной файл. Общий отчёт с графиками доступен во вкладке «Протоколы».</p>
+              </div>
+            </section>
+          </aside>
+        </div>
+      ) : (
+        <>
+          <section className="card start-card">
+            <div className="start-card-glow" aria-hidden="true" />
+            <div className="start-copy">
+              <span className="panel-eyebrow">
+                <span>01</span> Новая смена
+              </span>
+              <h2>Начните протокол испытаний</h2>
+              <p>
+                Приложение последовательно проведёт через идентификацию смены, замеры и итоговую проверку. Черновик
+                сохраняется автоматически — к нему можно вернуться в любой момент.
+              </p>
+              <div className="start-actions">
+                <button type="button" className="btn btn-primary btn-lg" onClick={handleStart}>
+                  <Plus size={19} />
+                  Начать протокол
+                </button>
+                <span className="start-hint">
+                  Инженер: <b>{engineer.name}</b>
+                </span>
+              </div>
+            </div>
+            <div className="start-steps" aria-label="Этапы работы">
+              {WORKFLOW_STEPS.map((step, index) => (
+                <div className="start-step" key={step.n}>
+                  <span className="start-step-n">{step.n}</span>
+                  <div>
+                    <b>{step.title}</b>
+                    <p>{step.text}</p>
+                  </div>
+                  {index < WORKFLOW_STEPS.length - 1 && <ChevronRight size={16} className="start-step-arrow" />}
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <div className="measure-info-grid">
+            <section className="card params-card">
+              <div className="card-head">
+                <div>
+                  <h3 className="card-title">Что входит в один замер</h3>
+                  <p className="card-sub">17 параметров, наработка и примечание</p>
+                </div>
+                <span className="side-icon">
+                  <Gauge size={18} />
+                </span>
+              </div>
+              <div className="params-grid">
+                {MEASUREMENT_GROUPS.map((group) => (
+                  <div className="param-item" key={group.title}>
+                    <span className="param-icon">
+                      <group.icon size={19} />
+                    </span>
+                    <div>
+                      <b>{group.title}</b>
+                      <p>{group.text}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="params-tags">
+                {SENSOR_DEFS.map((s) => (
+                  <span key={s.key}>{s.short}</span>
+                ))}
+                {PRESSURE_DEFS.map((p) => (
+                  <span key={p.key}>{p.short}</span>
+                ))}
+              </div>
+            </section>
+
+            <section className="card my-protocols-card">
+              <div className="card-head">
+                <div>
+                  <h3 className="card-title">Мои протоколы</h3>
+                  <p className="card-sub">Подписаны вами в приложении</p>
+                </div>
+                <span className="insight-count">{myProtocols.length}</span>
+              </div>
+              {myProtocols.length > 0 ? (
+                <div className="my-protocol-list">
+                  {myProtocols.slice(0, 4).map((protocol) => {
+                    const summary = protocolSummary(protocol, data.thresholds)
+                    return (
+                      <button
+                        key={protocol.id}
+                        type="button"
+                        className="my-protocol-row"
+                        onClick={() => openProtocolDetail(protocol.id)}
+                      >
+                        <span className="my-protocol-date">
+                          <b>{formatDateNumeric(protocol.date)}</b>
+                          <small>№{protocol.number}</small>
+                        </span>
+                        <span className="my-protocol-meta">
+                          {protocol.measurements.length} {plural(protocol.measurements.length, 'замер', 'замера', 'замеров')}
+                        </span>
+                        <StatusPill status={summary.status} label={statusText(summary.status)} soft />
+                        <ChevronRight size={16} />
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="empty-inline empty-inline-padded">
+                  После подписания протоколы появятся здесь. Архивные протоколы без указания инженера доступны во вкладке
+                  «Протоколы».
+                </div>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Удалить черновик?"
+        message={
+          <>
+            Протокол <b>№{draft?.number}</b> и все внесённые в него замеры будут удалены без возможности восстановления.
+          </>
+        }
+        confirmLabel="Удалить"
+        tone="danger"
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={() => {
+          if (draft) {
+            deleteDraft(draft.id)
+            toast('Черновик протокола удалён', 'info')
+          }
+          setDeleteOpen(false)
+        }}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,20 @@
+# This folder is shared with unrelated projects, so track only the mixer test protocol app.
+/*
+!/.gitignore
+!/README.md
+!/index.html
+!/package.json
+!/package-lock.json
+!/postcss.config.js
+!/tsconfig.json
+!/vite.config.ts
+!/src/
+!/public/
+!/scripts/
+
+# Local artifacts inside tracked folders
+scripts/__pycache__/
+scripts/_icons_preview.png
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
