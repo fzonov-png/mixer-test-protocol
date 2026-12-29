@@ -41,20 +41,20 @@ const MEASUREMENT_GROUPS = [
 ]
 
 export function MeasurementsPage() {
-  const { data, engineer, startOrResumeDraft, openWizard, openProtocolDetail, deleteDraft, toast } = useApp()
+  const { data, engineer, startOrResumeActive, openWizard, openProtocolDetail, deleteProtocol, toast } = useApp()
   const [deleteOpen, setDeleteOpen] = useState(false)
 
-  const draft = data.protocols.find((p) => p.status === 'draft' && p.engineerId === engineer.id)
-  const myProtocols = useMemo(
+  const active = data.protocols.find((p) => p.status === 'active')
+  const completedProtocols = useMemo(
     () =>
       data.protocols
-        .filter((p) => p.status === 'signed' && p.engineerId === engineer.id)
+        .filter((p) => p.status === 'completed')
         .sort((a, b) => `${b.date}|${String(b.number).padStart(5, '0')}`.localeCompare(`${a.date}|${String(a.number).padStart(5, '0')}`)),
-    [data.protocols, engineer.id]
+    [data.protocols]
   )
 
   const handleStart = () => {
-    const id = startOrResumeDraft()
+    const id = startOrResumeActive()
     openWizard(id)
   }
 
@@ -63,9 +63,9 @@ export function MeasurementsPage() {
       <PageHeader
         eyebrow={formatTodayLong()}
         title="Замеры"
-        lead="Рабочая область смены: последовательный ввод параметров, черновик и переход к подписанию."
+        lead="Рабочая область смены: один общий протокол в статусе «В работе», последовательный ввод замеров и завершение смены."
         actions={
-          !draft ? (
+          !active ? (
             <button type="button" className="btn btn-primary header-export-btn" onClick={handleStart}>
               <Plus size={18} />
               Новый протокол
@@ -74,25 +74,25 @@ export function MeasurementsPage() {
         }
       />
 
-      {draft ? (
+      {active ? (
         <div className="measure-grid">
           <section className="card draft-card">
             <div className="draft-head">
               <div>
                 <div className="draft-badges">
-                  <Badge tone="orange">Черновик</Badge>
+                  <Badge tone="orange">В работе</Badge>
                   <span className="draft-date">
-                    <CalendarDays size={14} /> {formatDateLong(draft.date)}
+                    <CalendarDays size={14} /> {formatDateLong(active.date)}
                   </span>
                 </div>
-                <h2 className="draft-title">Протокол №{draft.number}</h2>
+                <h2 className="draft-title">Протокол №{active.number}</h2>
                 <p className="draft-sub">
-                  {engineerName(draft.engineerId)} · смеситель зав. №{draft.mixerSerial} · {draft.motor.model},{' '}
-                  {fmt(draft.motor.powerKw, 0)} кВт
+                  {engineerName(active.engineerId)} · смеситель зав. №{active.mixerSerial} · {active.motor.model},{' '}
+                  {fmt(active.motor.powerKw, 0)} кВт
                 </p>
               </div>
-              <div className="draft-progress-ring" aria-label={`Сохранено ${draft.measurements.length} из ${MAX_MEASUREMENTS} замеров`}>
-                <strong>{draft.measurements.length}</strong>
+              <div className="draft-progress-ring" aria-label={`Сохранено ${active.measurements.length} из ${MAX_MEASUREMENTS} замеров`}>
+                <strong>{active.measurements.length}</strong>
                 <span>из {MAX_MEASUREMENTS}</span>
               </div>
             </div>
@@ -100,29 +100,29 @@ export function MeasurementsPage() {
             <div className="draft-progress">
               <div className="draft-progress-labels">
                 <span>Заполнено замеров</span>
-                <b>{Math.round((draft.measurements.length / MAX_MEASUREMENTS) * 100)}%</b>
+                <b>{Math.round((active.measurements.length / MAX_MEASUREMENTS) * 100)}%</b>
               </div>
               <div className="progress-track">
                 <div
                   className="progress-fill"
-                  style={{ width: `${(draft.measurements.length / MAX_MEASUREMENTS) * 100}%` }}
+                  style={{ width: `${(active.measurements.length / MAX_MEASUREMENTS) * 100}%` }}
                 />
               </div>
               <div className="progress-ticks" aria-hidden="true">
                 {Array.from({ length: MAX_MEASUREMENTS }).map((_, index) => (
-                  <span key={index} className={index < draft.measurements.length ? 'done' : ''} />
+                  <span key={index} className={index < active.measurements.length ? 'done' : ''} />
                 ))}
               </div>
             </div>
 
-            {draft.measurements.length > 0 ? (
+            {active.measurements.length > 0 ? (
               <div className="draft-points">
                 <div className="draft-points-head">
                   <h3>Сохранённые замеры</h3>
-                  <span>{draft.failures.length ? `${draft.failures.length} ${plural(draft.failures.length, 'запись', 'записи', 'записей')} об отказах` : 'Отказы не зафиксированы'}</span>
+                  <span>{active.failures.length ? `${active.failures.length} ${plural(active.failures.length, 'запись', 'записи', 'записей')} об отказах` : 'Отказы не зафиксированы'}</span>
                 </div>
                 <div className="draft-point-list">
-                  {draft.measurements.map((m, index) => {
+                  {active.measurements.map((m, index) => {
                     const temps = Object.values(m.temperatures).filter((_, i) => i > 0)
                     const maxTemp = Math.max(...temps)
                     const currentText =
@@ -167,13 +167,13 @@ export function MeasurementsPage() {
             )}
 
             <div className="draft-actions">
-              <button type="button" className="btn btn-primary btn-lg" onClick={() => openWizard(draft.id)}>
-                {draft.measurements.length ? 'Продолжить замеры' : 'Перейти к первому замеру'}
+              <button type="button" className="btn btn-primary btn-lg" onClick={() => openWizard(active.id)}>
+                {active.measurements.length ? 'Продолжить замеры' : 'Перейти к первому замеру'}
                 <ArrowRight size={18} />
               </button>
               <button type="button" className="btn btn-ghost-danger" onClick={() => setDeleteOpen(true)}>
                 <Trash2 size={16} />
-                Удалить черновик
+                Удалить протокол
               </button>
             </div>
           </section>
@@ -244,8 +244,8 @@ export function MeasurementsPage() {
               </span>
               <h2>Начните протокол испытаний</h2>
               <p>
-                Приложение последовательно проведёт через идентификацию смены, замеры и итоговую проверку. Черновик
-                сохраняется автоматически — к нему можно вернуться в любой момент.
+                Приложение последовательно проведёт через идентификацию смены, замеры и итоговую проверку. Протокол
+                сохраняется автоматически — его можно продолжать в течение дня, а номер не меняется.
               </p>
               <div className="start-actions">
                 <button type="button" className="btn btn-primary btn-lg" onClick={handleStart}>
@@ -308,14 +308,14 @@ export function MeasurementsPage() {
             <section className="card my-protocols-card">
               <div className="card-head">
                 <div>
-                  <h3 className="card-title">Мои протоколы</h3>
-                  <p className="card-sub">Подписаны вами в приложении</p>
+                  <h3 className="card-title">Заполненные протоколы</h3>
+                  <p className="card-sub">Общие заполненные протоколы</p>
                 </div>
-                <span className="insight-count">{myProtocols.length}</span>
+                <span className="insight-count">{completedProtocols.length}</span>
               </div>
-              {myProtocols.length > 0 ? (
+              {completedProtocols.length > 0 ? (
                 <div className="my-protocol-list">
-                  {myProtocols.slice(0, 4).map((protocol) => {
+                  {completedProtocols.slice(0, 4).map((protocol) => {
                     const summary = protocolSummary(protocol, data.thresholds)
                     return (
                       <button
@@ -339,7 +339,7 @@ export function MeasurementsPage() {
                 </div>
               ) : (
                 <div className="empty-inline empty-inline-padded">
-                  После подписания протоколы появятся здесь. Архивные протоколы без указания инженера доступны во вкладке
+                  После завершения смены протоколы появятся здесь. Текущий протокол в статусе «В работе» общий для всех инженеров и доступен во вкладке
                   «Протоколы».
                 </div>
               )}
@@ -350,19 +350,19 @@ export function MeasurementsPage() {
 
       <ConfirmDialog
         open={deleteOpen}
-        title="Удалить черновик?"
+        title="Удалить протокол?"
         message={
           <>
-            Протокол <b>№{draft?.number}</b> и все внесённые в него замеры будут удалены без возможности восстановления.
+            Протокол <b>№{active?.number}</b> и все внесённые в него замеры будут будет удалён без возможности восстановления.
           </>
         }
         confirmLabel="Удалить"
         tone="danger"
         onCancel={() => setDeleteOpen(false)}
         onConfirm={() => {
-          if (draft) {
-            deleteDraft(draft.id)
-            toast('Черновик протокола удалён', 'info')
+          if (active) {
+            deleteProtocol(active.id)
+            toast('Протокол удалён', 'info')
           }
           setDeleteOpen(false)
         }}

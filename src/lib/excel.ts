@@ -448,8 +448,8 @@ export function addDailySheet(
     indent: 1,
     color: engineer ? C.ink : C.placeholder
   })
-  const signatureNote = protocol.signedAt
-    ? `Электронная подпись: ${formatIsoDateTime(protocol.signedAt)}`
+  const signatureNote = protocol.completedAt
+    ? `Электронная подпись: ${formatIsoDateTime(protocol.completedAt)}`
     : protocol.source === 'import'
       ? 'Импорт исходного протокола'
       : ''

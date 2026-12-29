@@ -25,7 +25,7 @@ import {
 import { useApp } from '../state'
 import type { Protocol } from '../types'
 
-type StatusFilter = 'all' | 'signed' | 'draft'
+type StatusFilter = 'all' | 'completed' | 'active'
 
 function matchesQuery(protocol: Protocol, query: string): boolean {
   const q = query.trim().toLowerCase()
@@ -36,7 +36,7 @@ function matchesQuery(protocol: Protocol, query: string): boolean {
     protocol.date,
     formatDateNumeric(protocol.date),
     engineerName(protocol.engineerId),
-    protocol.status === 'draft' ? 'черновик' : 'подписан архив',
+    protocol.status === 'active' ? 'в работе' : 'заполнен',
     protocol.motor.model
   ]
     .join(' ')
@@ -51,16 +51,16 @@ export function ProtocolsPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [busy, setBusy] = useState<string | null>(null)
 
-  const signed = useMemo(() => signedProtocols(data.protocols), [data.protocols])
-  const signedSorted = useMemo(
+  const completed = useMemo(() => signedProtocols(data.protocols), [data.protocols])
+  const completedSorted = useMemo(
     () =>
-      [...signed].sort((a, b) => `${b.date}|${String(b.number).padStart(5, '0')}`.localeCompare(`${a.date}|${String(a.number).padStart(5, '0')}`)),
-    [signed]
+      [...completed].sort((a, b) => `${b.date}|${String(b.number).padStart(5, '0')}`.localeCompare(`${a.date}|${String(a.number).padStart(5, '0')}`)),
+    [completed]
   )
 
   const dayGroups = useMemo(() => {
     const map = new Map<string, Protocol[]>()
-    signedSorted.forEach((p) => {
+    completedSorted.forEach((p) => {
       const list = map.get(p.date) ?? []
       list.push(p)
       map.set(p.date, list)
@@ -73,13 +73,13 @@ export function ProtocolsPage() {
         measurements: protocols.reduce((sum, p) => sum + p.measurements.length, 0),
         failures: protocols.reduce((sum, p) => sum + p.failures.length, 0)
       }))
-  }, [signedSorted])
+  }, [completedSorted])
 
   const allSorted = useMemo(
     () =>
       [...data.protocols].sort((a, b) => {
-        const statusRankA = a.status === 'draft' ? 0 : 1
-        const statusRankB = b.status === 'draft' ? 0 : 1
+        const statusRankA = a.status === 'active' ? 0 : 1
+        const statusRankB = b.status === 'active' ? 0 : 1
         if (statusRankA !== statusRankB) return statusRankA - statusRankB
         return `${b.date}|${String(b.number).padStart(5, '0')}`.localeCompare(`${a.date}|${String(a.number).padStart(5, '0')}`)
       }),
@@ -89,14 +89,14 @@ export function ProtocolsPage() {
   const filtered = useMemo(
     () =>
       allSorted.filter((p) => {
-        if (statusFilter === 'signed' && p.status !== 'signed') return false
-        if (statusFilter === 'draft' && p.status !== 'draft') return false
+        if (statusFilter === 'completed' && p.status !== 'completed') return false
+        if (statusFilter === 'active' && p.status !== 'active') return false
         return matchesQuery(p, query)
       }),
     [allSorted, statusFilter, query]
   )
 
-  const signedSummary = useMemo(() => buildSignedSummary(signed, thresholds), [signed, thresholds])
+  const completedSummary = useMemo(() => buildSignedSummary(completed, thresholds), [completed, thresholds])
 
   const withBusy = async (key: string, action: () => Promise<void>, successMessage: string) => {
     if (busy) return
@@ -113,30 +113,30 @@ export function ProtocolsPage() {
   }
 
   const handleSummary = () => {
-    if (!signed.length) {
-      toast('Нет подписанных протоколов для общего отчёта', 'info')
+    if (!completed.length) {
+      toast('Нет заполненных протоколов для общего отчёта', 'info')
       return
     }
     void withBusy(
       'summary',
       async () => {
         const { downloadSummaryWorkbook } = await import('../lib/excel')
-        await downloadSummaryWorkbook(signed, thresholds)
+        await downloadSummaryWorkbook(completed, thresholds)
       },
       'Общий отчёт с графиками сформирован'
     )
   }
 
   const handleAllDays = () => {
-    if (!signed.length) {
-      toast('Нет подписанных протоколов для выгрузки', 'info')
+    if (!completed.length) {
+      toast('Нет заполненных протоколов для выгрузки', 'info')
       return
     }
     void withBusy(
       'all-days',
       async () => {
         const { downloadAllDaysWorkbook } = await import('../lib/excel')
-        await downloadAllDaysWorkbook(signed, thresholds)
+        await downloadAllDaysWorkbook(completed, thresholds)
       },
       'Все дневные протоколы собраны в один файл'
     )
@@ -160,7 +160,7 @@ export function ProtocolsPage() {
         title="Протоколы и отчёты"
         lead="Данные по дням, полный архив испытаний и Excel-документы для печати и передачи."
         actions={
-          <button type="button" className="btn btn-primary header-export-btn" onClick={handleSummary} disabled={busy !== null || !signed.length}>
+          <button type="button" className="btn btn-primary header-export-btn" onClick={handleSummary} disabled={busy !== null || !completed.length}>
             {busy === 'summary' ? <Spinner size={16} light /> : <FileSpreadsheet size={17} />}
             Скачать общий отчёт
           </button>
@@ -186,20 +186,20 @@ export function ProtocolsPage() {
               <i>4</i> график
             </span>
             <span>
-              <i>{signedSummary.protocolCount}</i> {plural(signedSummary.protocolCount, 'протокол', 'протокола', 'протоколов')}
+              <i>{completedSummary.protocolCount}</i> {plural(completedSummary.protocolCount, 'протокол', 'протокола', 'протоколов')}
             </span>
             <span>
-              <i>{signedSummary.measurementCount}</i> {plural(signedSummary.measurementCount, 'замер', 'замера', 'замеров')}
+              <i>{completedSummary.measurementCount}</i> {plural(completedSummary.measurementCount, 'замер', 'замера', 'замеров')}
             </span>
           </div>
           <div className="report-hero-actions">
-            <button type="button" className="btn btn-orange btn-lg" onClick={handleSummary} disabled={busy !== null || !signed.length}>
+            <button type="button" className="btn btn-orange btn-lg" onClick={handleSummary} disabled={busy !== null || !completed.length}>
               {busy === 'summary' ? <Spinner size={18} light /> : <Download size={18} />}
               {busy === 'summary' ? 'Формируем документ…' : 'Скачать общий отчёт (.xlsx)'}
             </button>
             <span className="report-period">
-              {signedSummary.firstDate
-                ? `${formatDateNumeric(signedSummary.firstDate)} — ${formatDateNumeric(signedSummary.lastDate ?? signedSummary.firstDate)}`
+              {completedSummary.firstDate
+                ? `${formatDateNumeric(completedSummary.firstDate)} — ${formatDateNumeric(completedSummary.lastDate ?? completedSummary.firstDate)}`
                 : 'нет данных'}
             </span>
           </div>
@@ -223,15 +223,15 @@ export function ProtocolsPage() {
             <div className="preview-kpis">
               <div>
                 <small>Замеров</small>
-                <b>{signedSummary.measurementCount}</b>
+                <b>{completedSummary.measurementCount}</b>
               </div>
               <div>
                 <small>Макс. T</small>
-                <b>{signedSummary.maxTemp !== null ? `${fmtCompact(signedSummary.maxTemp, 1)}°` : '—'}</b>
+                <b>{completedSummary.maxTemp !== null ? `${fmtCompact(completedSummary.maxTemp, 1)}°` : '—'}</b>
               </div>
               <div>
                 <small>Ср. ток</small>
-                <b>{signedSummary.avgCurrent !== null ? `${fmtCompact(signedSummary.avgCurrent, 1)} А` : '—'}</b>
+                <b>{completedSummary.avgCurrent !== null ? `${fmtCompact(completedSummary.avgCurrent, 1)} А` : '—'}</b>
               </div>
             </div>
             <div className="preview-chart">
@@ -257,11 +257,11 @@ export function ProtocolsPage() {
           <div>
             <h2 className="section-title">Протоколы по дням</h2>
             <p className="section-sub">
-              {dayGroups.length} {plural(dayGroups.length, 'день', 'дня', 'дней')} с подписанными испытаниями · Excel формируется
+              {dayGroups.length} {plural(dayGroups.length, 'день', 'дня', 'дней')} с заполненными протоколами · Excel формируется
               по каждому дню
             </p>
           </div>
-          <button type="button" className="btn btn-secondary" onClick={handleAllDays} disabled={busy !== null || !signed.length}>
+          <button type="button" className="btn btn-secondary" onClick={handleAllDays} disabled={busy !== null || !completed.length}>
             {busy === 'all-days' ? <Spinner size={16} /> : <Files size={17} />}
             Все дни одним файлом
           </button>
@@ -324,8 +324,8 @@ export function ProtocolsPage() {
         ) : (
           <div className="card empty-card">
             <FileSpreadsheet size={30} />
-            <h3>Подписанных протоколов пока нет</h3>
-            <p>Завершите первую смену — дневной Excel-протокол и общий отчёт появятся здесь автоматически.</p>
+            <h3>Заполненных протоколов пока нет</h3>
+            <p>Завершите смену — дневной Excel-протокол и общий отчёт появятся здесь автоматически.</p>
           </div>
         )}
       </section>
@@ -334,7 +334,7 @@ export function ProtocolsPage() {
         <div className="section-head">
           <div>
             <h2 className="section-title">Все протоколы</h2>
-            <p className="section-sub">Архив, импортированные данные и текущие черновики</p>
+            <p className="section-sub">Архив, импортированные данные и протоколы в работе</p>
           </div>
           <div className="archive-tools">
             <label className="search-field">
@@ -354,8 +354,8 @@ export function ProtocolsPage() {
                 aria-label="Фильтр по статусу"
               >
                 <option value="all">Все статусы</option>
-                <option value="signed">Подписанные</option>
-                <option value="draft">Черновики</option>
+                <option value="completed">Заполненные</option>
+                <option value="active">В работе</option>
               </select>
               <ChevronDown size={15} />
             </label>
@@ -374,8 +374,8 @@ export function ProtocolsPage() {
             </div>
             <div className="protocol-table-body">
               {filtered.map((protocol) => {
-                const summary = protocol.status === 'signed' ? protocolSummary(protocol, thresholds) : null
-                const isMyDraft = protocol.status === 'draft' && protocol.engineerId === engineer.id
+                const summary = protocol.status === 'completed' ? protocolSummary(protocol, thresholds) : null
+                const isActive = protocol.status === 'active'
                 return (
                   <div className="protocol-table-row" key={protocol.id}>
                     <div className="protocol-cell-main">
@@ -398,8 +398,8 @@ export function ProtocolsPage() {
                       </span>
                     </div>
                     <div className="protocol-cell-status">
-                      {protocol.status === 'draft' ? (
-                        <Badge tone="orange">Черновик</Badge>
+                      {protocol.status === 'active' ? (
+                        <Badge tone="orange">В работе</Badge>
                       ) : (
                         summary && <StatusPill status={summary.status} label={statusText(summary.status)} soft />
                       )}
@@ -407,10 +407,10 @@ export function ProtocolsPage() {
                     <div className="protocol-cell-action">
                       <button
                         type="button"
-                        className={cx('btn', isMyDraft ? 'btn-primary' : 'btn-secondary', 'btn-sm')}
-                        onClick={() => (isMyDraft ? openWizard(protocol.id) : openProtocolDetail(protocol.id))}
+                        className={cx('btn', isActive ? 'btn-primary' : 'btn-secondary', 'btn-sm')}
+                        onClick={() => (isActive ? openWizard(protocol.id) : openProtocolDetail(protocol.id))}
                       >
-                        {isMyDraft ? 'Продолжить' : 'Открыть'}
+                        {isActive ? 'Открыть' : 'Открыть'}
                         <ArrowRight size={15} />
                       </button>
                     </div>

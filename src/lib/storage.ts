@@ -14,6 +14,14 @@ import type {
 export const STORAGE_KEY = 'mixer-protocol-data-v1'
 export const ENGINEER_SESSION_KEY = 'mixer-protocol-engineer-session'
 export const FORM_DRAFT_PREFIX = 'mixer-protocol-form-v1:'
+export const ACTIVE_SESSION_KEY = 'mixer-protocol-active-session-v1'
+export const ACTIVE_SESSION_TTL_MS = 2 * 60 * 1000
+
+export interface ActiveSessionLock {
+  engineerId: EngineerId
+  engineerName: string
+  at: number
+}
 
 export function createSeedData(): AppData {
   const copy = JSON.parse(JSON.stringify(seed)) as AppData
@@ -139,30 +147,52 @@ function validateMotor(raw: unknown): MotorSpec {
   }
 }
 
+function normalizeStatus(value: unknown): Protocol['status'] | null {
+  if (value === 'active' || value === 'draft') return 'active'
+  if (value === 'completed' || value === 'signed') return 'completed'
+  return null
+}
+
 function validateProtocol(raw: unknown): Protocol {
   if (!isRecord(raw)) throw new Error('Повреждён протокол')
   if (!isFiniteNumber(raw.number) || !isIsoDate(raw.date)) throw new Error('Повреждены номер или дата протокола')
-  if (raw.status !== 'draft' && raw.status !== 'signed') throw new Error('Повреждён статус протокола')
+  const status = normalizeStatus(raw.status)
+  if (!status) throw new Error('Повреждён статус протокола')
   if (!Array.isArray(raw.measurements) || raw.measurements.length > MAX_MEASUREMENTS) {
     throw new Error('Повреждён список замеров протокола')
   }
   if (raw.engineerId !== null && raw.engineerId !== undefined && !isEngineerId(raw.engineerId)) {
     throw new Error('Неизвестный инженер в протоколе')
   }
+  if (raw.lastEditedBy !== null && raw.lastEditedBy !== undefined && !isEngineerId(raw.lastEditedBy)) {
+    throw new Error('Неизвестный инженер в протоколе')
+  }
   const measurements = raw.measurements.map((m, i) => validateMeasurement(m, i))
   const failures = Array.isArray(raw.failures) ? raw.failures.map((f, i) => validateFailure(f, i)) : []
+  const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString()
+  const openedAt = typeof raw.openedAt === 'string' ? raw.openedAt : status === 'active' ? createdAt : null
+  const completedAt =
+    typeof raw.completedAt === 'string'
+      ? raw.completedAt
+      : typeof raw.signedAt === 'string'
+        ? raw.signedAt
+        : null
+  const engineerId = (raw.engineerId as EngineerId | null | undefined) ?? null
+  const lastEditedBy = (raw.lastEditedBy as EngineerId | null | undefined) ?? engineerId
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : `p-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     number: raw.number,
     date: raw.date,
     mixerSerial: typeof raw.mixerSerial === 'string' ? raw.mixerSerial : '1',
-    engineerId: (raw.engineerId as EngineerId | null | undefined) ?? null,
+    engineerId,
+    lastEditedBy,
     motor: validateMotor(raw.motor),
-    status: raw.status,
+    status,
     measurements,
     failures,
-    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
-    signedAt: typeof raw.signedAt === 'string' ? raw.signedAt : null,
+    createdAt,
+    openedAt,
+    completedAt,
     source: raw.source === 'import' ? 'import' : 'app',
     sheetName: typeof raw.sheetName === 'string' ? raw.sheetName : undefined
   }
@@ -263,6 +293,72 @@ export function saveFormDraft<T>(protocolId: string, draft: T): void {
 export function clearFormDraft(protocolId: string): void {
   try {
     localStorage.removeItem(FORM_DRAFT_PREFIX + protocolId)
+  } catch {
+    // ignore
+  }
+}
+
+function readActiveSession(): ActiveSessionLock | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as unknown
+    if (!isRecord(parsed)) return null
+    if (!isEngineerId(parsed.engineerId)) return null
+    if (typeof parsed.engineerName !== 'string' || !parsed.engineerName.trim()) return null
+    if (!isFiniteNumber(parsed.at)) return null
+    return {
+      engineerId: parsed.engineerId,
+      engineerName: parsed.engineerName,
+      at: parsed.at
+    }
+  } catch {
+    return null
+  }
+}
+
+export function loadActiveSession(): ActiveSessionLock | null {
+  const session = readActiveSession()
+  if (!session) return null
+  if (Date.now() - session.at > ACTIVE_SESSION_TTL_MS) {
+    clearActiveSession()
+    return null
+  }
+  return session
+}
+
+export function claimActiveSession(engineerId: EngineerId, engineerName: string): { ok: true } | { ok: false; holder: ActiveSessionLock } {
+  const current = loadActiveSession()
+  if (current && current.engineerId !== engineerId) {
+    return { ok: false, holder: current }
+  }
+  const next: ActiveSessionLock = { engineerId, engineerName, at: Date.now() }
+  try {
+    localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(next))
+  } catch {
+    // ignore
+  }
+  return { ok: true }
+}
+
+export function touchActiveSession(engineerId: EngineerId, engineerName: string): void {
+  try {
+    localStorage.setItem(
+      ACTIVE_SESSION_KEY,
+      JSON.stringify({ engineerId, engineerName, at: Date.now() } satisfies ActiveSessionLock)
+    )
+  } catch {
+    // ignore
+  }
+}
+
+export function clearActiveSession(engineerId?: EngineerId): void {
+  try {
+    if (engineerId) {
+      const current = readActiveSession()
+      if (current && current.engineerId !== engineerId) return
+    }
+    localStorage.removeItem(ACTIVE_SESSION_KEY)
   } catch {
     // ignore
   }

@@ -196,3 +196,8 @@ export function dateFromProtocol(dateStr: string, timeStr = '00:00'): Date {
 export function fileSafeDate(dateStr: string): string {
   return dateStr.split('-').reverse().join('.')
 }
+
+
+export function protocolStatusLabel(status: 'active' | 'completed'): string {
+  return status === 'active' ? 'В работе' : 'Заполнен'
+}

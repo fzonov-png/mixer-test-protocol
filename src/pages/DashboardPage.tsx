@@ -55,39 +55,39 @@ function InsightIcon({ tone }: { tone: InsightTone }) {
 const TONE_RANK: Record<InsightTone, number> = { crit: 4, warn: 3, info: 2, ok: 1 }
 
 export function DashboardPage() {
-  const { data, engineer, setTab, startOrResumeDraft, openWizard, openProtocolDetail, toast } = useApp()
+  const { data, engineer, setTab, startOrResumeActive, openWizard, openProtocolDetail, toast } = useApp()
   const [chartMode, setChartMode] = useState<'temp' | 'current'>('temp')
 
-  const draft = data.protocols.find((p) => p.status === 'draft' && p.engineerId === engineer.id)
-  const signed = useMemo(() => signedProtocols(data.protocols), [data.protocols])
-  const analysis = useMemo(() => buildAnalysis(signed, data.thresholds), [signed, data.thresholds])
+  const active = data.protocols.find((p) => p.status === 'active')
+  const completed = useMemo(() => signedProtocols(data.protocols), [data.protocols])
+  const analysis = useMemo(() => buildAnalysis(completed, data.thresholds), [completed, data.thresholds])
 
   const recent = useMemo(
     () =>
-      [...signed]
+      [...completed]
         .sort((a, b) => `${b.date}|${String(b.number).padStart(5, '0')}`.localeCompare(`${a.date}|${String(a.number).padStart(5, '0')}`))
         .slice(0, 4),
-    [signed]
+    [completed]
   )
 
-  const draftRows = useMemo(() => {
-    if (!draft) return []
-    return draft.measurements.map((m) => ({ ...m }))
-  }, [draft])
+  const activeRows = useMemo(() => {
+    if (!active) return []
+    return active.measurements.map((m) => ({ ...m }))
+  }, [active])
 
   const handleStart = () => {
-    const id = startOrResumeDraft()
+    const id = startOrResumeActive()
     openWizard(id)
   }
 
   const handleExportSummary = async () => {
-    if (!signed.length) {
-      toast('Пока нет подписанных протоколов для отчёта', 'info')
+    if (!completed.length) {
+      toast('Пока нет заполненных протоколов для отчёта', 'info')
       return
     }
     try {
       const { downloadSummaryWorkbook } = await import('../lib/excel')
-      await downloadSummaryWorkbook(signed, data.thresholds)
+      await downloadSummaryWorkbook(completed, data.thresholds)
       toast('Общий отчёт с графиками сформирован', 'success')
     } catch (error) {
       console.error(error)
@@ -113,7 +113,7 @@ export function DashboardPage() {
   const donutStyle = {
     background: `conic-gradient(#1F8A65 0deg ${okEnd}deg, #D98A1F ${okEnd}deg ${warnEnd}deg, #D9483B ${warnEnd}deg 360deg)`
   }
-  const progress = draft ? draft.measurements.length : 0
+  const progress = active ? active.measurements.length : 0
   const progressRatio = Math.min(1, progress / MAX_MEASUREMENTS)
   const circumference = 2 * Math.PI * 78
 
@@ -158,43 +158,43 @@ export function DashboardPage() {
 
           <div className="shift-card-top">
             <span className="shift-state">
-              <span className={cx('live-dot', draft && 'live-dot-pulse')} />
-              {draft ? 'Смена в работе' : 'Смена не начата'}
+              <span className={cx('live-dot', active && 'live-dot-pulse')} />
+              {active ? 'Протокол в работе' : 'Смена не начата'}
             </span>
-            <span className="shift-date">{formatDateLong(draft ? draft.date : todayISO())}</span>
+            <span className="shift-date">{formatDateLong(active ? active.date : todayISO())}</span>
           </div>
 
-          {draft ? (
+          {active ? (
             <>
-              <h2 className="shift-title">Протокол №{draft.number}</h2>
+              <h2 className="shift-title">Протокол №{active.number} · в работе</h2>
               <p className="shift-text">
-                {draft.measurements.length > 0
-                  ? `Сохранено ${draft.measurements.length} ${plural(draft.measurements.length, 'замер', 'замера', 'замеров')}. Последний — в ${draft.measurements[draft.measurements.length - 1].time}. Можно продолжить с того же места.`
-                  : 'Идентификация смены заполнена. Переходите к первому замеру — приложение подскажет, что записать.'}
+                {active.measurements.length > 0
+                  ? `Сохранено ${active.measurements.length} ${plural(active.measurements.length, 'замер', 'замера', 'замеров')}. Последний — в ${active.measurements[active.measurements.length - 1].time}. Номер протокола не меняется, данные видны всем инженерам.`
+                  : 'Протокол открыт. Любой инженер может продолжить заполнение в течение дня. Номер протокола не меняется.'}
               </p>
-              {draftRows.length > 0 && (
+              {activeRows.length > 0 && (
                 <div className="shift-points" aria-label="Сохранённые замеры">
                   {Array.from({ length: MAX_MEASUREMENTS }).map((_, index) => (
                     <span
                       key={index}
                       className={cx('shift-point', index < progress && 'shift-point-done', index === progress && 'shift-point-current')}
-                      title={index < progress ? draftRows[index]?.time : `Замер ${index + 1}`}
+                      title={index < progress ? activeRows[index]?.time : `Замер ${index + 1}`}
                     >
-                      {index < progress ? draftRows[index]?.time.slice(0, 2) : index + 1}
+                      {index < progress ? activeRows[index]?.time.slice(0, 2) : index + 1}
                     </span>
                   ))}
                 </div>
               )}
               <div className="shift-actions">
-                <button type="button" className="btn btn-light btn-lg" onClick={() => openWizard(draft.id)}>
-                  {draft.measurements.length ? 'Продолжить замеры' : 'Перейти к первому замеру'}
+                <button type="button" className="btn btn-light btn-lg" onClick={() => openWizard(active.id)}>
+                  {active.measurements.length ? 'Продолжить замеры' : 'Перейти к первому замеру'}
                   <ArrowRight size={18} />
                 </button>
-                {draft.measurements.length > 0 && (
+                {active.measurements.length > 0 && (
                   <span className="shift-meta">
-                    {draft.measurements.length === 1
-                      ? formatOperating(draft.measurements[0].operatingHours, draft.measurements[0].operatingMinutes)
-                      : `Наработка ${formatOperating(draft.measurements[draft.measurements.length - 1].operatingHours, draft.measurements[draft.measurements.length - 1].operatingMinutes)}`}
+                    {active.measurements.length === 1
+                      ? formatOperating(active.measurements[0].operatingHours, active.measurements[0].operatingMinutes)
+                      : `Наработка ${formatOperating(active.measurements[active.measurements.length - 1].operatingHours, active.measurements[active.measurements.length - 1].operatingMinutes)}`}
                   </span>
                 )}
               </div>
@@ -203,8 +203,7 @@ export function DashboardPage() {
             <>
               <h2 className="shift-title">Начните новый протокол</h2>
               <p className="shift-text">
-                Замеры записываются последовательно, до {MAX_MEASUREMENTS} точек. После подписи сформируется Excel-протокол
-                за день, а данные пополнят общий отчёт и аналитику.
+                Замеры записываются последовательно, до {MAX_MEASUREMENTS} точек. После открытия протокол получает статус «В работе» и доступен всем инженерам. После окончания смены он переводится в статус «Заполнен».
               </p>
               <div className="shift-actions">
                 <button type="button" className="btn btn-light btn-lg" onClick={handleStart}>
@@ -224,7 +223,7 @@ export function DashboardPage() {
             </div>
             <div className="kpi-label">Протоколов</div>
             <div className="kpi-value">{analysis.protocolCount}</div>
-            <div className="kpi-sub">подписано за всё время</div>
+            <div className="kpi-sub">заполнено за всё время</div>
           </article>
           <article className="kpi-card">
             <div className="kpi-icon kpi-icon-blue">
@@ -282,7 +281,7 @@ export function DashboardPage() {
               <h3 className="card-title">Динамика показателей</h3>
               <p className="card-sub">
                 {analysis.totalMeasurements} {plural(analysis.totalMeasurements, 'замер', 'замера', 'замеров')} по всем
-                подписанным протоколам
+                заполненным протоколам
               </p>
             </div>
             <div className="segmented" role="tablist" aria-label="Показатель на графике">
@@ -319,7 +318,7 @@ export function DashboardPage() {
               />
             )
           ) : (
-            <div className="chart-empty">Нет подписанных замеров для построения графика</div>
+            <div className="chart-empty">Нет заполненных замеров для построения графика</div>
           )}
         </article>
 
@@ -415,7 +414,7 @@ export function DashboardPage() {
                 </button>
               )
             })}
-            {recent.length === 0 && <div className="empty-inline">Подписанных протоколов пока нет.</div>}
+                        {recent.length === 0 && <div className="empty-inline">Заполненных протоколов пока нет.</div>}
           </div>
           <div className="recent-foot">
             <span>

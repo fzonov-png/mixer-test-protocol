@@ -321,12 +321,16 @@ export function buildRow(
   }
 }
 
+export function completedProtocols(protocols: Protocol[]): Protocol[] {
+  return protocols.filter((p) => p.status === 'completed')
+}
+
 export function signedProtocols(protocols: Protocol[]): Protocol[] {
-  return protocols.filter((p) => p.status === 'signed')
+  return completedProtocols(protocols)
 }
 
 export function flattenProtocols(protocols: Protocol[], thresholds: Thresholds, onlySigned = true): MeasurementRow[] {
-  const list = onlySigned ? protocols.filter((p) => p.status === 'signed') : protocols
+  const list = onlySigned ? protocols.filter((p) => p.status === 'completed') : protocols
   const rows: MeasurementRow[] = []
   for (const protocol of list) {
     protocol.measurements.forEach((measurement, index) => {
@@ -657,7 +661,7 @@ export function buildInsights(
 
 export function buildAnalysis(protocolsInput: Protocol[], thresholds: Thresholds): AnalysisResult {
   const protocols = protocolsInput
-    .filter((p) => p.status === 'signed' && p.measurements.length > 0)
+    .filter((p) => p.status === 'completed' && p.measurements.length > 0)
     .sort((a, b) => `${a.date}|${String(a.number).padStart(5, '0')}`.localeCompare(`${b.date}|${String(b.number).padStart(5, '0')}`))
   const rows = flattenProtocols(protocols, thresholds, true)
   const statusCounts = countStatuses(rows)
@@ -699,18 +703,18 @@ export function buildAnalysis(protocolsInput: Protocol[], thresholds: Thresholds
   }
 }
 
-export function latestSignedDate(protocols: Protocol[]): string | null {
-  const signed = protocols.filter((p) => p.status === 'signed' && p.measurements.length > 0)
-  if (!signed.length) return null
-  return signed.map((p) => p.date).sort().at(-1) ?? null
+export function latestCompletedDate(protocols: Protocol[]): string | null {
+  const completed = protocols.filter((p) => p.status === 'completed' && p.measurements.length > 0)
+  if (!completed.length) return null
+  return completed.map((p) => p.date).sort().at(-1) ?? null
 }
 
-export function filterSignedProtocols(
+export function filterCompletedProtocols(
   protocols: Protocol[],
   filter: AnalysisFilter,
   latestDate: string | null
 ): Protocol[] {
-  let list = protocols.filter((p) => p.status === 'signed' && p.measurements.length > 0)
+  let list = protocols.filter((p) => p.status === 'completed' && p.measurements.length > 0)
   if (filter.engineer === 'none') list = list.filter((p) => p.engineerId === null)
   else if (filter.engineer !== 'all') list = list.filter((p) => p.engineerId === filter.engineer)
 

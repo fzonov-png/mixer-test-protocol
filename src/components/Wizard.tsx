@@ -1127,7 +1127,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
     deleteMeasurement,
     saveFailure,
     deleteFailure,
-    signProtocol,
+    completeProtocol,
     toast,
     setTab
   } = useApp()
@@ -1161,7 +1161,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
   const [failureEditor, setFailureEditor] = useState<FailureEditorState | null>(null)
   const [confirmed, setConfirmed] = useState(false)
   const [signing, setSigning] = useState(false)
-  const [signedAt, setSignedAt] = useState<string | null>(null)
+  const [completedAt, setCompletedAt] = useState<string | null>(null)
   const [excelState, setExcelState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
   const [summaryBusy, setSummaryBusy] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -1178,7 +1178,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
 
   // Persist the active new-measurement form so accidental reloads lose nothing.
   useEffect(() => {
-    if (view !== 'measure' || editingIndex !== null || protocol.status !== 'draft' || measurementCount >= MAX_MEASUREMENTS) {
+    if (view !== 'measure' || editingIndex !== null || protocol.status !== 'active' || measurementCount >= MAX_MEASUREMENTS) {
       return
     }
     if (isPristineForm(form)) {
@@ -1313,19 +1313,24 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
     setFailureEditor(null)
   }
 
-  const handleSign = async () => {
+  const handleComplete = async () => {
     if (!confirmed || measurementCount === 0 || signing) return
     setSigning(true)
-    const signedTimestamp = new Date().toISOString()
-    setSignedAt(signedTimestamp)
-    const signedProtocol: Protocol = { ...protocol, status: 'signed', signedAt: signedTimestamp }
+    const completedTimestamp = new Date().toISOString()
+    setCompletedAt(completedTimestamp)
+    const completedProtocol: Protocol = {
+      ...protocol,
+      status: 'completed',
+      completedAt: completedTimestamp,
+      lastEditedBy: engineer.id
+    }
     const protocolsForDate = [
       ...data.protocols.filter(
-        (p) => p.id !== protocol.id && p.date === protocol.date && p.status === 'signed' && p.measurements.length > 0
+        (p) => p.id !== protocol.id && p.date === protocol.date && p.status === 'completed' && p.measurements.length > 0
       ),
-      signedProtocol
+      completedProtocol
     ]
-    signProtocol(protocol.id)
+    completeProtocol(protocol.id)
     clearFormDraft(protocol.id)
     setExcelState('loading')
     setView('success')
@@ -1347,7 +1352,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
     try {
       const { downloadDailyWorkbook } = await import('../lib/excel')
       const dayProtocols = data.protocols.filter(
-        (p) => p.date === protocol.date && p.status === 'signed' && p.measurements.length > 0
+        (p) => p.date === protocol.date && p.status === 'completed' && p.measurements.length > 0
       )
       await downloadDailyWorkbook(protocol.date, dayProtocols, thresholds)
       setExcelState('done')
@@ -1363,8 +1368,8 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
     setSummaryBusy(true)
     try {
       const { downloadSummaryWorkbook } = await import('../lib/excel')
-      const signed = data.protocols.filter((p) => p.status === 'signed' && p.measurements.length > 0)
-      await downloadSummaryWorkbook(signed, thresholds)
+      const completed = data.protocols.filter((p) => p.status === 'completed' && p.measurements.length > 0)
+      await downloadSummaryWorkbook(completed, thresholds)
       toast('Общий отчёт с графиками сформирован', 'success')
     } catch (error) {
       console.error(error)
@@ -1396,14 +1401,14 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
             <BrandMark size={36} />
             <div className="wizard-top-title">
               <b>Протокол №{protocol.number}</b>
-              <span>{view === 'success' ? 'Подписан' : `Черновик · ${formatDateNumeric(protocol.date)}`}</span>
+              <span>{view === 'success' ? 'Заполнен' : `В работе · ${formatDateNumeric(protocol.date)}`}</span>
             </div>
           </div>
           <div className="wizard-top-right">
-            {protocol.status === 'draft' && (
+            {protocol.status === 'active' && (
               <span className="autosave-label">
                 <CheckCircle2 size={15} />
-                Черновик сохраняется
+                Протокол в работе · данные видны всем инженерам
               </span>
             )}
             <button type="button" className="btn btn-ghost btn-sm wizard-close-text" onClick={onClose}>
@@ -1482,7 +1487,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
                 <span className="step-kicker">Шаг 3 из 3 · Проверка и подпись</span>
                 <h2>Итог протокола №{protocol.number}</h2>
                 <p>
-                  Проверьте реквизиты смены, {measurementCount ? `${measurementCount} ${plural(measurementCount, 'замер', 'замера', 'замеров')} и журнал отказов` : 'добавьте первый замер'} перед подписанием.
+                  Проверьте реквизиты смены, {measurementCount ? `${measurementCount} ${plural(measurementCount, 'замер', 'замера', 'замеров')} и журнал отказов` : 'добавьте первый замер'} перед завершением смены.
                 </p>
               </div>
 
@@ -1525,7 +1530,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
                     <h3>
                       Замеры <span className="review-count">{measurementCount} / {MAX_MEASUREMENTS}</span>
                     </h3>
-                    <p>Каждый замер можно отредактировать или удалить до подписания.</p>
+                    <p>Каждый замер можно отредактировать или удалить, пока протокол в работе. После завершения смены его могут просматривать все инженеры.</p>
                   </div>
                 </div>
 
@@ -1714,10 +1719,9 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
                     <ShieldCheck size={22} />
                   </span>
                   <div>
-                    <h3>Подпись и завершение</h3>
+                    <h3>Завершение смены</h3>
                     <p>
-                      После подписания протокол попадёт в архив и «Анализ замеров», а приложение автоматически сформирует
-                      Excel-файл за день.
+                      После завершения смены протокол получит статус «Заполнен», попадёт в архив и «Анализ замеров», а приложение автоматически сформирует Excel-файл за день.
                     </p>
                   </div>
                 </div>
@@ -1743,7 +1747,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
                     <Check size={14} />
                   </span>
                   <span>
-                    Подтверждаю достоверность внесённых данных и подписываю протокол от имени инженера{' '}
+                    Подтверждаю, что смена завершена, а данные протокола внесены корректно. Завершает смену инженер{' '}
                     <b>{engineer.name}</b>.
                   </span>
                 </label>
@@ -1751,14 +1755,14 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
                   type="button"
                   className="btn btn-primary btn-lg btn-full"
                   disabled={!confirmed || measurementCount === 0 || signing}
-                  onClick={handleSign}
+                  onClick={handleComplete}
                 >
                   {signing ? <Spinner size={18} light /> : <ShieldCheck size={18} />}
-                  {signing ? 'Подписываем и формируем Excel…' : 'Подписать протокол и скачать Excel'}
+                  {signing ? 'Завершаем смену и формируем Excel…' : 'Завершить смену и скачать Excel'}
                 </button>
                 <p className="sign-hint">
                   <LockKeyhole size={14} />
-                  Электронная подпись фиксирует имя инженера и точное время подписания в приложении и Excel-файле.
+                  В протоколе фиксируются имя инженера и время завершения смены. Пока протокол в работе, его могут заполнять другие инженеры.
                 </p>
               </section>
             </div>
@@ -1769,11 +1773,10 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
               <div className="success-badge">
                 <Check size={34} strokeWidth={2.6} />
               </div>
-              <span className="step-kicker">Протокол подписан</span>
+              <span className="step-kicker">Протокол заполнен</span>
               <h2>Смена завершена</h2>
               <p className="success-lead">
-                Протокол №{protocol.number} от {formatDateLong(protocol.date)} подписан инженером {engineer.name}
-                {' '}Данные уже доступны в архиве и анализе замеров.
+                Протокол №{protocol.number} от {formatDateLong(protocol.date)} завершён инженером {engineer.name}. Статус: «Заполнен». Данные доступны всем инженерам в архиве и анализе замеров.
               </p>
 
               <div className="success-stats">
@@ -1790,8 +1793,8 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
                   <b>{protocol.failures.length}</b>
                 </div>
                 <div>
-                  <span>Время подписания</span>
-                  <b>{formatIsoDateTime(signedAt ?? protocol.signedAt)}</b>
+                  <span>Время завершения</span>
+                  <b>{formatIsoDateTime(completedAt ?? protocol.completedAt)}</b>
                 </div>
               </div>
 

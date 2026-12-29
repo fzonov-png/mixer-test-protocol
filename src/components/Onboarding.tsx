@@ -3,6 +3,7 @@ import { ArrowRight, BarChart3, Check, FileSpreadsheet, LockKeyhole, ShieldCheck
 import { ENGINEERS } from '../data/constants'
 import { plural } from '../lib/format'
 import type { EngineerId, Protocol } from '../types'
+import type { ActiveSessionLock } from '../lib/storage'
 import { BrandMark } from './ui'
 
 function MixerBlueprint() {
@@ -92,12 +93,14 @@ function MixerBlueprint() {
 
 export function Onboarding({
   protocols,
-  onSelect
+  onSelect,
+  lockHolder
 }: {
   protocols: Protocol[]
   onSelect: (id: EngineerId) => void
+  lockHolder?: ActiveSessionLock | null
 }) {
-  const signed = protocols.filter((p) => p.status === 'signed')
+  const signed = protocols.filter((p) => p.status === 'completed')
   const measurements = signed.reduce((sum, p) => sum + p.measurements.length, 0)
 
   return (
@@ -175,8 +178,16 @@ export function Onboarding({
           </div>
           <h2>Выберите инженера-испытателя</h2>
           <p className="panel-lead">
-            Укажите свою фамилию — новые протоколы и черновики будут привязаны к вашему профилю.
+            Укажите свою фамилию. Протокол открыт один на смену: номер не меняется, а данные видны всем инженерам.
           </p>
+          {lockHolder && (
+            <div className="panel-note" style={{ marginBottom: 16, background: 'rgba(232,93,42,0.08)', borderColor: 'rgba(232,93,42,0.28)' }}>
+              <LockKeyhole size={15} />
+              <span>
+                Сейчас приложение занято: <b>{lockHolder.engineerName}</b> уже работает с протоколом. Одновременно заполнять может только один инженер. Дождитесь, пока он выйдет, или попробуйте позже.
+              </span>
+            </div>
+          )}
 
           <div className="engineer-list" role="list">
             {ENGINEERS.map((engineer, index) => (
@@ -192,6 +203,7 @@ export function Onboarding({
                   } as CSSProperties
                 }
                 onClick={() => onSelect(engineer.id)}
+                disabled={Boolean(lockHolder && lockHolder.engineerId !== engineer.id)}
               >
                 <span className="engineer-index">{String(index + 1).padStart(2, '0')}</span>
                 <span className="engineer-avatar">{engineer.initials}</span>
@@ -208,7 +220,7 @@ export function Onboarding({
 
           <div className="panel-note">
             <LockKeyhole size={15} />
-            <span>Данные сохраняются на этом устройстве. Регистрация не требуется.</span>
+            <span>Данные сохраняются на этом устройстве. Протокол в статусе «В работе» можно продолжать в течение дня.</span>
           </div>
         </div>
       </section>

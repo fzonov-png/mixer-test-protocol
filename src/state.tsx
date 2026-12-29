@@ -10,15 +10,15 @@ export interface AppContextValue {
   setTab: (tab: TabId) => void
   toast: (text: string, tone?: ToastTone) => void
   openProfile: () => void
-  startOrResumeDraft: () => string
+  startOrResumeActive: () => string
   openWizard: (protocolId: string) => void
   updateProtocol: (id: string, updater: (protocol: Protocol) => Protocol) => void
   saveMeasurement: (protocolId: string, measurement: Measurement, editIndex: number | null) => void
   deleteMeasurement: (protocolId: string, index: number) => void
   saveFailure: (protocolId: string, failure: Failure, editIndex: number | null) => void
   deleteFailure: (protocolId: string, failureId: string) => void
-  signProtocol: (protocolId: string) => void
-  deleteDraft: (protocolId: string) => void
+  completeProtocol: (protocolId: string) => void
+  deleteProtocol: (protocolId: string) => void
   updateThresholds: (thresholds: Thresholds) => void
   replaceData: (data: AppData) => void
   resetToSeed: () => void

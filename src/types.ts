@@ -66,20 +66,24 @@ export interface MotorSpec {
   idleCurrentA: number
 }
 
-export type ProtocolStatus = 'draft' | 'signed'
+export type ProtocolStatus = 'active' | 'completed'
 
 export interface Protocol {
   id: string
   number: number
   date: string
   mixerSerial: string
+  /** Engineer who opened the protocol (kept for compatibility); editing is shared. */
   engineerId: EngineerId | null
+  /** Last engineer who edited/saved data in the protocol. */
+  lastEditedBy: EngineerId | null
   motor: MotorSpec
   status: ProtocolStatus
   measurements: Measurement[]
   failures: Failure[]
   createdAt: string
-  signedAt: string | null
+  openedAt: string | null
+  completedAt: string | null
   source: 'import' | 'app'
   sheetName?: string
 }

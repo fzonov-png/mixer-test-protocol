@@ -24,8 +24,8 @@ import { Modal, PageHeader, Spinner, StatusPill } from '../components/ui'
 import { DEFAULT_THRESHOLDS, ENGINEERS, engineerName } from '../data/constants'
 import {
   buildAnalysis,
-  filterSignedProtocols,
-  latestSignedDate,
+  filterCompletedProtocols,
+  latestCompletedDate,
   statusText
 } from '../lib/calc'
 import type { AnalysisFilter, AnalysisResult, InsightTone, MeasurementRow, SensorStat } from '../lib/calc'
@@ -465,7 +465,7 @@ function EmptyAnalysis({ onReset, filterActive }: { onReset: () => void; filterA
   return (
     <div className="card empty-card analysis-empty">
       {filterActive ? <FilterX size={32} /> : <Gauge size={32} />}
-      <h3>{filterActive ? 'По выбранным фильтрам нет данных' : 'Пока нет подписанных замеров'}</h3>
+      <h3>{filterActive ? 'По выбранным фильтрам нет данных' : 'Пока нет заполненных замеров'}</h3>
       <p>
         {filterActive
           ? 'Измените период или инженера — анализ строится только по подписанным протоколам с замерами.'
@@ -483,18 +483,18 @@ function EmptyAnalysis({ onReset, filterActive }: { onReset: () => void; filterA
 
 export function AnalysisPage() {
   const { data, updateThresholds, toast, openProtocolDetail } = useApp()
-  const latestDate = useMemo(() => latestSignedDate(data.protocols), [data.protocols])
+  const latestDate = useMemo(() => latestCompletedDate(data.protocols), [data.protocols])
   const [filter, setFilter] = useState<AnalysisFilter>({ engineer: 'all', period: 'all' })
   const [thresholdsOpen, setThresholdsOpen] = useState(false)
   const [showAllDeviations, setShowAllDeviations] = useState(false)
 
   const filteredProtocols = useMemo(
-    () => filterSignedProtocols(data.protocols, filter, latestDate),
+    () => filterCompletedProtocols(data.protocols, filter, latestDate),
     [data.protocols, filter, latestDate]
   )
   const analysis = useMemo(() => buildAnalysis(filteredProtocols, data.thresholds), [filteredProtocols, data.thresholds])
   const allAnalysis = useMemo(
-    () => buildAnalysis(filterSignedProtocols(data.protocols, { engineer: 'all', period: 'all' }, latestDate), data.thresholds),
+    () => buildAnalysis(filterCompletedProtocols(data.protocols, { engineer: 'all', period: 'all' }, latestDate), data.thresholds),
     [data.protocols, latestDate, data.thresholds]
   )
 
@@ -529,7 +529,7 @@ export function AnalysisPage() {
   return (
     <div className="page analysis-page">
       <PageHeader
-        eyebrow="Аналитика · подписанные протоколы"
+        eyebrow="Аналитика · заполненные протоколы"
         title="Анализ замеров"
         lead="Динамика температур, нагрузка двигателя, тренды по датчикам и все отклонения — по всем дням в одном месте."
         actions={

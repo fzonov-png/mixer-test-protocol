@@ -30,18 +30,24 @@ import {
   formatOperating,
   formatTodayLong,
   plural,
+  protocolStatusLabel,
   todayISO,
   uid
 } from './lib/format'
 import {
+  ACTIVE_SESSION_TTL_MS,
+  claimActiveSession,
+  clearActiveSession,
   clearFormDraft,
   createSeedData,
   downloadBlob,
+  loadActiveSession,
   loadData,
   loadFormDraft,
   loadSessionEngineer,
   saveData,
   saveSessionEngineer,
+  touchActiveSession,
   validateAppData,
   FORM_DRAFT_PREFIX,
   STORAGE_KEY
@@ -88,7 +94,7 @@ function nextNumber(protocols: Protocol[]): number {
   return protocols.reduce((max, p) => Math.max(max, p.number), 0) + 1
 }
 
-function createDraftProtocol(protocols: Protocol[], engineerId: EngineerId): Protocol {
+function createActiveProtocol(protocols: Protocol[], engineerId: EngineerId): Protocol {
   const now = new Date().toISOString()
   return {
     id: uid('p'),
@@ -96,12 +102,14 @@ function createDraftProtocol(protocols: Protocol[], engineerId: EngineerId): Pro
     date: todayISO(),
     mixerSerial: '1',
     engineerId,
+    lastEditedBy: engineerId,
     motor: { model: 'ELDIN A180S4У2', powerKw: 22, ratedCurrentA: 43, idleCurrentA: 23 },
-    status: 'draft',
+    status: 'active',
     measurements: [],
     failures: [],
     createdAt: now,
-    signedAt: null,
+    openedAt: now,
+    completedAt: null,
     source: 'app'
   }
 }
@@ -123,16 +131,16 @@ function ProtocolDetail({
   if (!protocol) return null
   const thresholds = app.data.thresholds
   const summary = protocolSummary(protocol, thresholds)
-  const isMyDraft = protocol.status === 'draft' && protocol.engineerId === app.engineer.id
+  const isActive = protocol.status === 'active'
   const dayProtocols = app.data.protocols.filter(
-    (p) => p.date === protocol.date && p.status === 'signed' && p.measurements.length > 0
+    (p) => p.date === protocol.date && p.status === 'completed' && p.measurements.length > 0
   )
 
   const exportDay = async () => {
     if (!protocol) return
     try {
       const { downloadDailyWorkbook } = await import('./lib/excel')
-      const list = protocol.status === 'signed' ? dayProtocols : [protocol]
+      const list = protocol.status === 'completed' ? dayProtocols : [protocol]
       await downloadDailyWorkbook(protocol.date, list, thresholds)
       app.toast(`Excel за ${formatDateNumeric(protocol.date)} сформирован`, 'success')
     } catch (error) {
@@ -146,7 +154,7 @@ function ProtocolDetail({
       open={Boolean(protocol)}
       onClose={onClose}
       title={`Протокол №${protocol.number}`}
-      subtitle={`${formatDateNumeric(protocol.date)} · ${protocol.status === 'draft' ? 'черновик' : 'подписан'} · ${protocol.engineerId ? engineerName(protocol.engineerId) : 'инженер не указан'}`}
+      subtitle={`${formatDateNumeric(protocol.date)} · ${protocolStatusLabel(protocol.status).toLowerCase()} · ${engineerName(protocol.engineerId)}`}
       size="xl"
     >
       <div className="detail-meta-grid">
@@ -165,12 +173,12 @@ function ProtocolDetail({
           <b>Iн {fmt(protocol.motor.ratedCurrentA, 1)} А · Iхх {fmt(protocol.motor.idleCurrentA, 1)} А</b>
         </div>
         <div>
-          <span>Подписание</span>
-          <b>{protocol.status === 'signed' ? formatIsoDateTime(protocol.signedAt) : 'ещё не подписан'}</b>
+          <span>{protocol.status === 'completed' ? 'Завершён' : 'Открыт'}</span>
+          <b>{formatIsoDateTime(protocol.status === 'completed' ? protocol.completedAt : protocol.openedAt ?? protocol.createdAt)}</b>
         </div>
       </div>
 
-      {protocol.status === 'signed' && summary && (
+      {protocol.measurements.length > 0 && summary && (
         <div className="detail-status-line">
           <StatusPill status={summary.status} label={statusText(summary.status)} />
           <span>
@@ -285,9 +293,9 @@ function ProtocolDetail({
       )}
 
       <div className="modal-actions">
-        {isMyDraft ? (
+        {isActive ? (
           <button type="button" className="btn btn-primary" onClick={() => onContinue(protocol.id)}>
-            Продолжить заполнение
+            Открыть и заполнить
           </button>
         ) : (
           <button type="button" className="btn btn-secondary" onClick={exportDay}>
@@ -349,8 +357,8 @@ function BackupModal({
     }
   }
 
-  const totalDrafts = data.protocols.filter((p) => p.status === 'draft').length
-  const totalSigned = data.protocols.filter((p) => p.status === 'signed').length
+  const totalActive = data.protocols.filter((p) => p.status === 'active').length
+  const totalCompleted = data.protocols.filter((p) => p.status === 'completed').length
 
   return (
     <Modal
@@ -362,12 +370,12 @@ function BackupModal({
     >
       <div className="backup-stats">
         <div>
-          <span>Подписано</span>
-          <b>{totalSigned}</b>
+          <span>Заполнено</span>
+          <b>{totalCompleted}</b>
         </div>
         <div>
-          <span>Черновиков</span>
-          <b>{totalDrafts}</b>
+          <span>В работе</span>
+          <b>{totalActive}</b>
         </div>
         <div>
           <span>Замеров</span>
@@ -382,7 +390,7 @@ function BackupModal({
           </span>
           <span>
             <b>Скачать резервную копию</b>
-            <small>JSON-файл со всеми протоколами, порогами и черновиками</small>
+            <small>JSON-файл со всеми протоколами, порогами и текущими замерами</small>
           </span>
         </button>
         <button type="button" className="backup-action" onClick={() => fileRef.current?.click()} disabled={importing}>
@@ -436,7 +444,18 @@ function BackupModal({
 
 export default function App() {
   const [data, setData] = useState<AppData>(() => loadData())
-  const [engineerId, setEngineerId] = useState<EngineerId | null>(() => loadSessionEngineer())
+  const [engineerId, setEngineerId] = useState<EngineerId | null>(() => {
+    const id = loadSessionEngineer()
+    if (!id) return null
+    const claim = claimActiveSession(id, ENGINEER_MAP[id].name)
+    return claim.ok ? id : null
+  })
+  const [lockHolder, setLockHolder] = useState(() => {
+    const id = loadSessionEngineer()
+    if (!id) return null
+    const current = loadActiveSession()
+    return current && current.engineerId !== id ? current : null
+  })
   const [tab, setTabState] = useState<TabId>('dashboard')
   const [wizardId, setWizardId] = useState<string | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -449,6 +468,31 @@ export default function App() {
   useEffect(() => {
     saveData(data)
   }, [data])
+
+  useEffect(() => {
+    if (!engineerId) return
+    const name = ENGINEER_MAP[engineerId].name
+    const tick = () => {
+      const current = loadActiveSession()
+      if (current && current.engineerId !== engineerId) {
+        setLockHolder(current)
+        setEngineerId(null)
+        saveSessionEngineer(null)
+        return
+      }
+      touchActiveSession(engineerId, name)
+    }
+    tick()
+    const timer = window.setInterval(tick, 15000)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [engineerId])
 
   useEffect(() => {
     return () => {
@@ -481,6 +525,13 @@ export default function App() {
 
   const selectEngineer = useCallback(
     (id: EngineerId) => {
+      const claim = claimActiveSession(id, ENGINEER_MAP[id].name)
+      if (!claim.ok) {
+        setLockHolder(claim.holder)
+        toast(`Сейчас в приложении работает ${claim.holder.engineerName}. Дождитесь завершения или выхода.`, 'error')
+        return
+      }
+      setLockHolder(null)
       setEngineerId(id)
       saveSessionEngineer(id)
       setTabState('dashboard')
@@ -496,14 +547,20 @@ export default function App() {
     }))
   }, [])
 
-  const startOrResumeDraft = useCallback(() => {
+  const startOrResumeActive = useCallback(() => {
     if (!engineerId) return ''
-    const existing = data.protocols.find((p) => p.status === 'draft' && p.engineerId === engineerId)
-    if (existing) return existing.id
-    const draft = createDraftProtocol(data.protocols, engineerId)
-    setData((prev) => ({ ...prev, protocols: [...prev.protocols, draft] }))
-    return draft.id
-  }, [data.protocols, engineerId])
+    const existing = data.protocols.find((p) => p.status === 'active')
+    if (existing) {
+      if (existing.engineerId !== engineerId || !existing.openedAt) {
+        const openedAt = existing.openedAt ?? new Date().toISOString()
+        updateProtocol(existing.id, (p) => ({ ...p, openedAt: p.openedAt ?? openedAt, lastEditedBy: engineerId }))
+      }
+      return existing.id
+    }
+    const protocol = createActiveProtocol(data.protocols, engineerId)
+    setData((prev) => ({ ...prev, protocols: [...prev.protocols, protocol] }))
+    return protocol.id
+  }, [data.protocols, engineerId, updateProtocol])
 
   const openWizard = useCallback((protocolId: string) => {
     setDetailId(null)
@@ -520,20 +577,21 @@ export default function App() {
           if (protocol.measurements.length >= MAX_MEASUREMENTS) return protocol
           measurements = [...protocol.measurements, measurement]
         }
-        return { ...protocol, measurements }
+        return { ...protocol, measurements, lastEditedBy: engineerId ?? protocol.lastEditedBy }
       })
     },
-    [updateProtocol]
+    [updateProtocol, engineerId]
   )
 
   const deleteMeasurement = useCallback(
     (protocolId: string, index: number) => {
       updateProtocol(protocolId, (protocol) => ({
         ...protocol,
-        measurements: protocol.measurements.filter((_, i) => i !== index)
+        measurements: protocol.measurements.filter((_, i) => i !== index),
+        lastEditedBy: engineerId ?? protocol.lastEditedBy
       }))
     },
-    [updateProtocol]
+    [updateProtocol, engineerId]
   )
 
   const saveFailure = useCallback(
@@ -543,31 +601,37 @@ export default function App() {
           editIndex !== null
             ? protocol.failures.map((f, index) => (index === editIndex ? failure : f))
             : [...protocol.failures, failure]
-        return { ...protocol, failures }
+        return { ...protocol, failures, lastEditedBy: engineerId ?? protocol.lastEditedBy }
       })
     },
-    [updateProtocol]
+    [updateProtocol, engineerId]
   )
 
   const deleteFailure = useCallback(
     (protocolId: string, failureId: string) => {
       updateProtocol(protocolId, (protocol) => ({
         ...protocol,
-        failures: protocol.failures.filter((f) => f.id !== failureId)
+        failures: protocol.failures.filter((f) => f.id !== failureId),
+        lastEditedBy: engineerId ?? protocol.lastEditedBy
       }))
     },
-    [updateProtocol]
+    [updateProtocol, engineerId]
   )
 
-  const signProtocol = useCallback(
+  const completeProtocol = useCallback(
     (protocolId: string) => {
-      const signedAt = new Date().toISOString()
-      updateProtocol(protocolId, (protocol) => ({ ...protocol, status: 'signed', signedAt }))
+      const completedAt = new Date().toISOString()
+      updateProtocol(protocolId, (protocol) => ({
+        ...protocol,
+        status: 'completed',
+        completedAt,
+        lastEditedBy: engineerId ?? protocol.lastEditedBy
+      }))
     },
-    [updateProtocol]
+    [updateProtocol, engineerId]
   )
 
-  const deleteDraft = useCallback((protocolId: string) => {
+  const deleteProtocol = useCallback((protocolId: string) => {
     clearFormDraft(protocolId)
     setData((prev) => ({ ...prev, protocols: prev.protocols.filter((p) => p.id !== protocolId) }))
   }, [])
@@ -615,25 +679,33 @@ export default function App() {
 
   const switchEngineer = useCallback(
     (id: EngineerId) => {
+      clearActiveSession(engineerId ?? undefined)
+      const claim = claimActiveSession(id, ENGINEER_MAP[id].name)
+      if (!claim.ok) {
+        // Restore current lock if switch failed (should be rare).
+        if (engineerId) touchActiveSession(engineerId, ENGINEER_MAP[engineerId].name)
+        toast(`Сейчас в приложении работает ${claim.holder.engineerName}.`, 'error')
+        return
+      }
       setEngineerId(id)
       saveSessionEngineer(id)
       setProfileOpen(false)
       setTabState('dashboard')
       toast(`Вы вошли как ${ENGINEER_MAP[id].name}`, 'success')
     },
-    [toast]
+    [toast, engineerId]
   )
 
   const signOut = useCallback(() => {
+    clearActiveSession(engineerId ?? undefined)
     setEngineerId(null)
     saveSessionEngineer(null)
     setProfileOpen(false)
     setWizardId(null)
     setDetailId(null)
-  }, [])
+  }, [engineerId])
 
-  const draftCount = useMemo(() => data.protocols.filter((p) => p.status === 'draft').length, [data.protocols])
-  const myDraft = engineer ? data.protocols.find((p) => p.status === 'draft' && p.engineerId === engineer.id) : undefined
+  const activeProtocol = useMemo(() => data.protocols.find((p) => p.status === 'active') ?? null, [data.protocols])
   const wizardProtocol = wizardId ? data.protocols.find((p) => p.id === wizardId) ?? null : null
   const detailProtocol = detailId ? data.protocols.find((p) => p.id === detailId) ?? null : null
 
@@ -651,15 +723,15 @@ export default function App() {
       setTab,
       toast,
       openProfile: () => setProfileOpen(true),
-      startOrResumeDraft,
+      startOrResumeActive,
       openWizard,
       updateProtocol,
       saveMeasurement,
       deleteMeasurement,
       saveFailure,
       deleteFailure,
-      signProtocol,
-      deleteDraft,
+      completeProtocol,
+      deleteProtocol,
       updateThresholds,
       replaceData,
       resetToSeed,
@@ -673,15 +745,15 @@ export default function App() {
     tab,
     setTab,
     toast,
-    startOrResumeDraft,
+    startOrResumeActive,
     openWizard,
     updateProtocol,
     saveMeasurement,
     deleteMeasurement,
     saveFailure,
     deleteFailure,
-    signProtocol,
-    deleteDraft,
+    completeProtocol,
+    deleteProtocol,
     updateThresholds,
     replaceData,
     resetToSeed,
@@ -711,13 +783,13 @@ export default function App() {
   if (!engineer || !contextValue) {
     return (
       <>
-        <Onboarding protocols={data.protocols} onSelect={selectEngineer} />
+        <Onboarding protocols={data.protocols} onSelect={selectEngineer} lockHolder={lockHolder} />
         {toastHost}
       </>
     )
   }
 
-  const draftBadge = myDraft ? myDraft.measurements.length : 0
+  const activeBadge = activeProtocol ? activeProtocol.measurements.length : 0
 
   return (
     <AppContext.Provider value={contextValue}>
@@ -746,8 +818,8 @@ export default function App() {
                 >
                   <Icon size={19} />
                   <span>{item.label}</span>
-                  {item.id === 'measurements' && myDraft && (
-                    <em className="nav-badge">{draftBadge > 0 ? `${draftBadge}/10` : 'черновик'}</em>
+                  {item.id === 'measurements' && activeProtocol && (
+                    <em className="nav-badge">{activeBadge > 0 ? `${activeBadge}/10` : 'в работе'}</em>
                   )}
                 </button>
               )
@@ -760,7 +832,7 @@ export default function App() {
               <span>
                 <b>Данные и резервные копии</b>
                 <small>
-                  {data.protocols.filter((p) => p.status === 'signed').length} протоколов · локально
+                  {data.protocols.filter((p) => p.status === 'completed').length} заполнено · {data.protocols.filter((p) => p.status === 'active').length} в работе
                 </small>
               </span>
             </button>
@@ -816,8 +888,8 @@ export default function App() {
               >
                 <span className="bottom-nav-icon">
                   <Icon size={21} />
-                  {item.id === 'measurements' && myDraft && (
-                    <i className="bottom-nav-dot">{myDraft.measurements.length > 0 ? myDraft.measurements.length : '•'}</i>
+                  {item.id === 'measurements' && activeProtocol && (
+                    <i className="bottom-nav-dot">{activeProtocol.measurements.length > 0 ? activeProtocol.measurements.length : '•'}</i>
                   )}
                 </span>
                 <span>{item.short}</span>
@@ -891,7 +963,7 @@ export default function App() {
           title="Сбросить все данные?"
           message={
             <>
-              Все добавленные протоколы, черновики и изменённые пороги будут удалены. Останутся только{' '}
+              Все добавленные протоколы, незавершённые замеры и изменённые пороги будут удалены. Останутся только{' '}
               <b>{seedProtocolCount} исходных архивных протоколов</b>. Сначала можно скачать резервную копию.
             </>
           }
