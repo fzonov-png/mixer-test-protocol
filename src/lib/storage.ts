@@ -23,9 +23,15 @@ export interface ActiveSessionLock {
   at: number
 }
 
+/** Seed protocols are stored in an older raw format (e.g. status "signed"), so normalize them on read. */
+function normalizedSeedProtocols(): Protocol[] {
+  const copy = JSON.parse(JSON.stringify(seed)) as { protocols: unknown[]; thresholds: Thresholds }
+  return copy.protocols.map((raw) => validateProtocol(raw))
+}
+
 export function createSeedData(): AppData {
-  const copy = JSON.parse(JSON.stringify(seed)) as AppData
-  return { version: 1, protocols: copy.protocols, thresholds: copy.thresholds }
+  const copy = JSON.parse(JSON.stringify(seed)) as { protocols: unknown[]; thresholds: Thresholds }
+  return { version: 1, protocols: normalizedSeedProtocols(), thresholds: copy.thresholds }
 }
 
 /**
@@ -35,19 +41,20 @@ export function createSeedData(): AppData {
  * are left untouched. This also refreshes old localStorage data and old backups.
  */
 function syncSeedImports(data: AppData): AppData {
-  const seedCopy = JSON.parse(JSON.stringify(seed)) as AppData
+  const seedCopy = JSON.parse(JSON.stringify(seed)) as { protocols: unknown[]; thresholds: Thresholds }
+  const seedProtocols = seedCopy.protocols.map((raw) => validateProtocol(raw))
   const own = data.protocols
     .filter((p) => p.source !== 'import')
     .sort((a, b) => a.number - b.number || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
   // App-created protocols signed before the workbook grew (e.g. №5) must not clash with
   // the newly imported archive numbers — shift only the conflicting tail.
-  const maxSeedNumber = seedCopy.protocols.reduce((max, p) => Math.max(max, p.number), 0)
+  const maxSeedNumber = seedProtocols.reduce((max, p) => Math.max(max, p.number), 0)
   const hasConflict = own.some(
     (p, index) => p.number <= maxSeedNumber || (index > 0 && p.number <= own[index - 1].number)
   )
   let cursor = maxSeedNumber + 1
   const protocols = hasConflict ? own.map((p) => ({ ...p, number: cursor++ })) : own
-  return { ...data, protocols: [...seedCopy.protocols, ...protocols] }
+  return { ...data, protocols: [...seedProtocols, ...protocols] }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

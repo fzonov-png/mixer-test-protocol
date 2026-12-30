@@ -22,14 +22,16 @@ import {
   formatDateNumeric,
   formatOperating,
   formatTodayLong,
-  plural
+  isTodayProtocol,
+  plural,
+  todayISO
 } from '../lib/format'
 import { useApp } from '../state'
 
 const WORKFLOW_STEPS = [
   { n: '01', title: 'Смена', text: 'Номер протокола, дата, двигатель' },
   { n: '02', title: 'Замеры', text: 'До 10 точек, последовательно' },
-  { n: '03', title: 'Итог', text: 'Проверка, отказы, подпись' },
+  { n: '03', title: 'Итог', text: 'Проверка, отказы, завершение смены' },
   { n: '04', title: 'Excel', text: 'Дневной протокол и общий отчёт' }
 ]
 
@@ -45,9 +47,9 @@ export function MeasurementsPage() {
   const [deleteOpen, setDeleteOpen] = useState(false)
 
   const active = data.protocols.find((p) => p.status === 'active')
-  const today = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`
+  const today = todayISO()
   const todayProtocol = !active
-    ? [...data.protocols].filter((p) => p.date === today).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.number - a.number)[0] ?? null
+    ? [...data.protocols].filter((p) => isTodayProtocol(p, today)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.number - a.number)[0] ?? null
     : null
   const completedProtocols = useMemo(
     () =>
@@ -244,7 +246,7 @@ export function MeasurementsPage() {
               <FileSpreadsheet size={20} />
               <div>
                 <b>Excel формируется автоматически</b>
-                <p>После подписи протокола приложение сразу скачает дневной файл. Общий отчёт с графиками доступен во вкладке «Протоколы».</p>
+                <p>После завершения смены приложение сразу скачает дневной файл. Общий отчёт с графиками доступен во вкладке «Протоколы».</p>
               </div>
             </section>
           </aside>
@@ -264,9 +266,20 @@ export function MeasurementsPage() {
                   : 'Приложение последовательно проведёт через идентификацию смены, замеры и итоговую проверку. Протокол сохраняется автоматически — его можно продолжать в течение дня, а номер не меняется.'}
               </p>
               <div className="start-actions">
-                <button type="button" className="btn btn-primary btn-lg" onClick={todayProtocol ? () => openWizard(todayProtocol.id) : handleStart}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-lg"
+                  onClick={() => {
+                    if (!todayProtocol) {
+                      handleStart()
+                      return
+                    }
+                    if (todayProtocol.status === 'active') openWizard(todayProtocol.id)
+                    else openProtocolDetail(todayProtocol.id)
+                  }}
+                >
                   {todayProtocol ? <ArrowRight size={19} /> : <Plus size={19} />}
-                  {todayProtocol ? 'Открыть протокол' : 'Начать протокол'}
+                  {todayProtocol ? (todayProtocol.status === 'active' ? 'Открыть протокол' : 'Посмотреть протокол') : 'Начать протокол'}
                 </button>
                 <span className="start-hint">
                   Инженер: <b>{engineer.name}</b>
@@ -369,7 +382,7 @@ export function MeasurementsPage() {
         title="Удалить протокол?"
         message={
           <>
-            Протокол <b>№{active?.number}</b> и все внесённые в него замеры будут будет удалён без возможности восстановления.
+            Протокол <b>№{active?.number}</b> и все внесённые в него замеры будут удалены без возможности восстановления.
           </>
         }
         confirmLabel="Удалить"

@@ -29,12 +29,14 @@ import {
   formatIsoDateTime,
   formatOperating,
   formatTodayLong,
+  isTodayProtocol,
   plural,
   protocolStatusLabel,
   todayISO,
   uid
 } from './lib/format'
 import {
+  ACTIVE_SESSION_KEY,
   ACTIVE_SESSION_TTL_MS,
   claimActiveSession,
   clearActiveSession,
@@ -174,7 +176,13 @@ function ProtocolDetail({
         </div>
         <div>
           <span>{protocol.status === 'completed' ? 'Завершён' : 'Открыт'}</span>
-          <b>{formatIsoDateTime(protocol.status === 'completed' ? protocol.completedAt : protocol.openedAt ?? protocol.createdAt)}</b>
+          <b>
+            {protocol.status === 'completed'
+              ? protocol.completedAt
+                ? formatIsoDateTime(protocol.completedAt)
+                : formatDateNumeric(protocol.date)
+              : formatIsoDateTime(protocol.openedAt ?? protocol.createdAt)}
+          </b>
         </div>
       </div>
 
@@ -485,8 +493,9 @@ export default function App() {
       touchActiveSession(engineerId, name)
     }
     const releaseOnClose = () => {
+      // Release the single-engineer lock on close/reload. The engineer selection lives in
+      // sessionStorage, so a real tab/app close still signs out, while F5 keeps the session.
       clearActiveSession(engineerId)
-      saveSessionEngineer(null)
     }
     tick()
     const timer = window.setInterval(tick, 15000)
@@ -505,6 +514,32 @@ export default function App() {
       window.removeEventListener('pagehide', onPageHide)
       window.removeEventListener('beforeunload', onPageHide)
     }
+  }, [engineerId])
+
+  // Keep tabs in sync: data saved in one tab and the single-engineer lock changes
+  // (login/logout/close) must be reflected in every other tab of this browser.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY) {
+        const next = loadData()
+        setData((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+        return
+      }
+      if (event.key === ACTIVE_SESSION_KEY || event.key === null) {
+        const current = loadActiveSession()
+        if (engineerId) {
+          if (current && current.engineerId !== engineerId) {
+            setLockHolder(current)
+            setEngineerId(null)
+            saveSessionEngineer(null)
+          }
+          return
+        }
+        setLockHolder(current)
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [engineerId])
 
   useEffect(() => {
@@ -573,7 +608,7 @@ export default function App() {
 
     const today = todayISO()
     const todays = data.protocols
-      .filter((p) => p.date === today)
+      .filter((p) => isTodayProtocol(p, today))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.number - a.number)
     if (todays.length > 0) {
       toast('Протокол на сегодня уже создан. В течение дня можно вести только один протокол.', 'info')
@@ -937,7 +972,7 @@ export default function App() {
           open={profileOpen}
           onClose={() => setProfileOpen(false)}
           title="Профиль инженера"
-          subtitle="Выберите, от чьего имени подписываются новые протоколы."
+          subtitle="Выберите инженера, от имени которого заполняется протокол."
           size="sm"
         >
           <div className="profile-list">

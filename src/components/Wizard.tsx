@@ -1401,7 +1401,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
             <BrandMark size={36} />
             <div className="wizard-top-title">
               <b>Протокол №{protocol.number}</b>
-              <span>{view === 'success' ? 'Заполнен' : `В работе · ${formatDateNumeric(protocol.date)}`}</span>
+              <span>{protocol.status === 'completed' ? 'Заполнен' : `В работе · ${formatDateNumeric(protocol.date)}`}</span>
             </div>
           </div>
           <div className="wizard-top-right">
@@ -1444,7 +1444,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
               <span className="wizard-step-dot">3</span>
               <span className="wizard-step-text">
                 <b>Итог</b>
-                <small>проверка и подпись</small>
+                <small>проверка и завершение</small>
               </span>
             </button>
           </div>
@@ -1484,7 +1484,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
           {view === 'review' && (
             <div className="wizard-form review-view">
               <div className="wizard-heading">
-                <span className="step-kicker">Шаг 3 из 3 · Проверка и подпись</span>
+                <span className="step-kicker">Шаг 3 из 3 · Проверка и завершение смены</span>
                 <h2>Итог протокола №{protocol.number}</h2>
                 <p>
                   Проверьте реквизиты смены, {measurementCount ? `${measurementCount} ${plural(measurementCount, 'замер', 'замера', 'замеров')} и журнал отказов` : 'добавьте первый замер'} перед завершением смены.
@@ -1541,7 +1541,7 @@ export function Wizard({ protocol, onClose }: { protocol: Protocol; onClose: () 
                     </span>
                     <div>
                       <b>В протоколе пока нет замеров</b>
-                      <p>Добавьте первый замер, чтобы сформировать итог и подписать протокол.</p>
+                      <p>Добавьте первый замер, чтобы сформировать итог и завершить смену.</p>
                     </div>
                     <button type="button" className="btn btn-primary" onClick={startNewFromReview}>
                       <Plus size={17} /> Добавить замер

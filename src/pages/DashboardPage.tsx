@@ -36,6 +36,7 @@ import {
   formatOperating,
   formatTodayLong,
   getGreeting,
+  isTodayProtocol,
   parseISO,
   plural,
   todayISO
@@ -63,7 +64,7 @@ export function DashboardPage() {
   const today = todayISO()
   const todayProtocol = !active
     ? [...data.protocols]
-        .filter((p) => p.date === today)
+        .filter((p) => isTodayProtocol(p, today))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.number - a.number)[0] ?? null
     : null
   const completed = useMemo(() => signedProtocols(data.protocols), [data.protocols])

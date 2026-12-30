@@ -201,3 +201,15 @@ export function fileSafeDate(dateStr: string): string {
 export function protocolStatusLabel(status: 'active' | 'completed'): string {
   return status === 'active' ? 'В работе' : 'Заполнен'
 }
+
+/** Local calendar date (YYYY-MM-DD) for an ISO timestamp. */
+export function isoToLocalDate(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+/** A protocol belongs to today if its test date or creation date is today. */
+export function isTodayProtocol(protocol: { date: string; createdAt: string }, today = todayISO()): boolean {
+  return protocol.date === today || isoToLocalDate(protocol.createdAt) === today
+}

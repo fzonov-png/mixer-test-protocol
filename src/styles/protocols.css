@@ -708,6 +708,13 @@
   color: var(--muted);
 }
 
+.protocol-cell-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
 .protocol-cell-action {
   display: flex;
   justify-content: flex-end;

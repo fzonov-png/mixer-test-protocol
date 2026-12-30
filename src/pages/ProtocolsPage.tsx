@@ -401,7 +401,10 @@ export function ProtocolsPage() {
                       {protocol.status === 'active' ? (
                         <Badge tone="orange">В работе</Badge>
                       ) : (
-                        summary && <StatusPill status={summary.status} label={statusText(summary.status)} soft />
+                        <>
+                          <Badge tone="ok">Заполнен</Badge>
+                          {summary && <StatusPill status={summary.status} label={statusText(summary.status)} soft />}
+                        </>
                       )}
                     </div>
                     <div className="protocol-cell-action">
@@ -410,7 +413,7 @@ export function ProtocolsPage() {
                         className={cx('btn', isActive ? 'btn-primary' : 'btn-secondary', 'btn-sm')}
                         onClick={() => (isActive ? openWizard(protocol.id) : openProtocolDetail(protocol.id))}
                       >
-                        {isActive ? 'Открыть' : 'Открыть'}
+                        Открыть
                         <ArrowRight size={15} />
                       </button>
                     </div>
